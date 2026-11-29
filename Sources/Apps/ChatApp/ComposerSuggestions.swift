@@ -265,7 +265,7 @@ struct PlanStrip: View {
                 HStack(spacing: 7) {
                     Image(systemName: "checklist").font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
                     if tracked {
-                        Text("Plan \(done)/\(todos.count)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                        Text("Tasks \(done)/\(todos.count)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
                         ProgressView(value: Double(done), total: Double(max(todos.count, 1)))
                             .progressViewStyle(.linear).tint(.green).frame(width: 50)
                     } else {

@@ -240,6 +240,10 @@ final class AgentTerminal: Identifiable {
             shells.forEach { $0.session.onClick = onClick }
         }
     }
+    /// What you'd typed in the session view's message box and not sent, and the images going with it. Kept here
+    /// (not in the view) so closing the notch or switching away keeps it, as Claude Code's own input box does.
+    @ObservationIgnored var draft = ""
+    @ObservationIgnored var draftImages: [URL] = []
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var nextShellNumber = 1
 

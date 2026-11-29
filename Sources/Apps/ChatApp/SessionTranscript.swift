@@ -77,6 +77,9 @@ struct TranscriptParser: Sendable {
     private(set) var todosFromPlan = false
     /// The last prompt you took back with Esc before Claude answered.
     private(set) var withdrawnPrompt: String?
+    /// The plan file Claude is writing in plan mode (`~/.claude/plans/…md`), from Claude Code's plan-mode notice or
+    /// Claude writing it.
+    private(set) var planFile: String?
     /// TaskCreate calls waiting for their result, which carries the task's number.
     private var pendingTasks: [String: String] = [:]
     /// ExitPlanMode calls waiting for your answer, with their plan.
@@ -117,6 +120,10 @@ struct TranscriptParser: Sendable {
             return
         }
         if type == "attachment" {
+            if line["isSidechain"] as? Bool != true, let attachment = line["attachment"] as? [String: Any],
+               attachment["type"] as? String == "plan_mode", let path = attachment["planFilePath"] as? String {
+                planFile = path
+            }
             // A message you sent while Claude was working goes in mid-turn, logged only as an attachment.
             if line["isSidechain"] as? Bool != true, let attachment = line["attachment"] as? [String: Any],
                let text = Self.queuedPrompt(attachment) {
@@ -217,7 +224,10 @@ struct TranscriptParser: Sendable {
         case "TaskCreate":
             if let subject = input["subject"] as? String ?? input["description"] as? String { pendingTasks[id] = subject }
         case "ExitPlanMode":
-            if let plan = input["plan"] as? String { pendingPlans[id] = plan }
+            // Claude Code used to pass the plan; now it's in the plan file, read once you approve.
+            pendingPlans[id] = input["plan"] as? String ?? ""
+        case "Write", "Edit", "MultiEdit":
+            if let path = input["file_path"] as? String, Self.isPlanFile(path) { planFile = path }
         case "TaskUpdate":
             guard let taskID = (input["taskId"] as? String) ?? (input["taskId"] as? Int).map(String.init),
                   let index = todos.firstIndex(where: { $0.id == taskID }) else { return }
@@ -238,8 +248,9 @@ struct TranscriptParser: Sendable {
     }
 
     /// You approved a plan: its steps stand in as the to-do list until Claude makes its own (it often doesn't).
-    private mutating func planApproved(_ plan: String) {
+    private mutating func planApproved(_ given: String) {
         guard todos.allSatisfy({ $0.status == .completed }) else { return }  // Claude's own list is still going
+        let plan = given.isEmpty ? planFile.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? "" : given
         let steps = PlanSteps.steps(plan)
         guard !steps.isEmpty else { return }
         todos = steps.enumerated().map { TodoItem(id: "plan-\($0.offset)", title: $0.element, status: .pending) }
@@ -278,6 +289,11 @@ struct TranscriptParser: Sendable {
             withdrawnPrompt = text
             entries.removeLast()
         }
+    }
+
+    /// A plan Claude writes in plan mode: `~/.claude/plans/<name>.md`.
+    static func isPlanFile(_ path: String) -> Bool {
+        path.contains("/.claude/plans/") && path.hasSuffix(".md")
     }
 
     /// Text without terminal colour codes.
@@ -380,6 +396,8 @@ final class SessionTranscript {
     private(set) var todosFromPlan = false
     /// The last prompt you took back with Esc before Claude answered (the session view returns it to the box).
     private(set) var withdrawnPrompt: String?
+    /// Claude's plan file in plan mode, for the plan beside the session.
+    private(set) var planFile: String?
     /// False until the transcript file is found.
     private(set) var isLoaded = false
 
@@ -423,6 +441,7 @@ final class SessionTranscript {
         if parser.todos != todos { todos = parser.todos }
         if parser.todosFromPlan != todosFromPlan { todosFromPlan = parser.todosFromPlan }
         if parser.withdrawnPrompt != withdrawnPrompt { withdrawnPrompt = parser.withdrawnPrompt }
+        if parser.planFile != planFile { planFile = parser.planFile }
         isLoaded = true
     }
 
@@ -450,6 +469,7 @@ final class SessionTranscript {
         if parser.todos != todos { todos = parser.todos }
         if parser.todosFromPlan != todosFromPlan { todosFromPlan = parser.todosFromPlan }
         if parser.withdrawnPrompt != withdrawnPrompt { withdrawnPrompt = parser.withdrawnPrompt }
+        if parser.planFile != planFile { planFile = parser.planFile }
         isLoaded = true
     }
 
@@ -507,5 +527,23 @@ final class SessionTranscript {
         let name = sessionID + ".jsonl"
         let projects = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return projects.lazy.map { $0.appending(path: name) }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+}
+
+/// Whether a session's turn is over, from the end of its session file — the check `claude agents` needs, since it
+/// can keep calling a session busy after Claude has finished.
+enum TurnState {
+    /// True only when the file says so (the last turn marker closes it); unknown counts as not ended.
+    static func ended(sessionID: String, directory: URL = UsageScanner.projectsDirectory, bytes: UInt64 = 128_000) -> Bool {
+        let name = sessionID + ".jsonl"
+        let projects = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        guard let file = projects.lazy.map({ $0.appending(path: name) }).first(where: { FileManager.default.fileExists(atPath: $0.path) }),
+              let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: size > bytes ? size - bytes : 0)
+        var parser = TranscriptParser()
+        parser.feed((try? handle.readToEnd()) ?? Data())  // a cut-off first line just doesn't parse
+        return parser.turnOpen == false
     }
 }

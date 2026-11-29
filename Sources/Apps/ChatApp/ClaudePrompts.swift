@@ -13,10 +13,23 @@ struct ClaudePrompt: Equatable {
         let label: String
         var detail: String?
         let isSelected: Bool
+        /// A multiple-choice question's box: ticked or not (nil for a plain option). Its number toggles it.
+        var checked: Bool? = nil
         var id: Int { index }
 
-        /// "Type something." — picking it opens a text box in Claude's terminal; the message box types into it.
-        var isTextEntry: Bool { label.lowercased().hasPrefix("type something") }
+        /// "Type something." / "Tell Claude what to change" — picking it opens a text box in Claude's terminal; the
+        /// message box types into it.
+        var isTextEntry: Bool {
+            let text = label.lowercased()
+            return text.hasPrefix("type something") || text.hasPrefix("tell claude what to change")
+        }
+    }
+
+    /// One question of several (AskUserQuestion's tabs, "←  ☐ Color  ☒ Sizes  ✔ Submit  →"); ← / → move between them.
+    struct Tab: Equatable, Identifiable {
+        let label: String
+        let answered: Bool
+        var id: String { label }
     }
 
     /// What it's asking: a heading and the question or explanation.
@@ -24,6 +37,12 @@ struct ClaudePrompt: Equatable {
     let options: [Option]
     /// Other keys its footer offers ("s to use this session only"), beyond picking and cancelling.
     var extraKeys: [ClaudeKey] = []
+    /// The questions, when Claude asked several at once.
+    var tabs: [Tab] = []
+    /// Claude is asking you to approve its plan (from plan mode).
+    var isPlanApproval = false
+    /// The plan's file, which Claude's plan approval names under its menu.
+    var planPath: String?
 
     /// The keys that pick `option`: its number where Claude shows one; else arrows from the highlighted option, then
     /// Return.
@@ -40,34 +59,73 @@ struct ClaudePrompt: Equatable {
     // MARK: Reading the screen
 
     static func parse(_ lines: [String]) -> ClaudePrompt? {
-        // The footer, at the bottom: "Enter to select · ↑/↓ to navigate · Esc to cancel", "Enter to confirm · Esc to cancel".
-        guard let footer = lines.lastIndex(where: { $0.contains("Esc to cancel") }),
-              lines[(footer + 1)...].filter({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }).count <= 2
-        else { return nil }
+        func trailing(after index: Int) -> Int {
+            lines[(index + 1)...].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        }
+        let tabLine = lines.lastIndex(where: isTabLine)
+        // The footer, at the bottom: "Enter to select · ↑/↓ to navigate · Esc to cancel". The plan approval has
+        // only "ctrl+g to edit in VS Code ·" with the plan's path under it, and the review of several answers none.
+        let footer: Int
+        var isPlan = false
+        if let found = lines.lastIndex(where: { $0.contains("Esc to cancel") }), trailing(after: found) <= 2 {
+            footer = found
+        } else if let found = lines.lastIndex(where: { $0.contains("ctrl+g to edit") }), trailing(after: found) <= 2 {
+            footer = found
+            isPlan = true
+        } else if tabLine != nil {
+            footer = lines.count
+        } else {
+            return nil
+        }
         let block = Array(lines[..<footer])
         let options: [Option]
         let first: Int
         if let numbered = numberedOptions(block) {
             (options, first) = numbered
-        } else if let plain = plainOptions(block) {
+        } else if !isPlan, footer < lines.count, let plain = plainOptions(block) {
             (options, first) = plain
         } else {
             return nil
         }
         guard options.count >= 2 else { return nil }
-        // The heading: the lines above the first option, up to the rule over the prompt.
+        if footer == lines.count, let tabLine, tabLine > first { return nil }
+        // The heading: the lines above the first option, up to the rule over the prompt (or the questions' tabs).
         var title: [String] = []
         var index = first - 1
         while index >= 0, title.count < 10 {
             let text = block[index].trimmingCharacters(in: .whitespaces)
-            if isRule(text) { break }
+            if isRule(text) || index == tabLine { break }
             if !text.isEmpty { title.insert(cleanTitle(text), at: 0) }
             index -= 1
         }
-        let extra = ClaudeKey.hints(in: lines[footer]).filter { key in
+        let footerText = footer < lines.count ? lines[footer] : ""
+        let extra = ClaudeKey.hints(in: footerText).filter { key in
             !key.keys.elementsEqual([0x1B]) && !key.keys.elementsEqual([0x0D]) && !["↑", "↓"].contains(key.label)
+                && !key.help.lowercased().hasPrefix("ctrl+g")  // the plan shows beside the session instead
         }
-        return ClaudePrompt(title: title.filter { !$0.isEmpty }, options: options, extraKeys: extra)
+        isPlan = isPlan || title.joined(separator: " ").contains("ready to execute")
+        let planPath = isPlan ? lines[min(footer, lines.count)...].lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.contains(".claude/plans/") && $0.hasSuffix(".md") }
+            .map { NSString(string: $0).expandingTildeInPath } : nil
+        let tabs = tabLine.map { first > $0 ? tabsIn(lines[$0]) : [] } ?? []
+        return ClaudePrompt(title: title.filter { !$0.isEmpty }, options: options, extraKeys: extra, tabs: tabs,
+                            isPlanApproval: isPlan, planPath: planPath)
+    }
+
+    /// "←  ☐ Color  ☒ Sizes  ✔ Submit  →": the tabs of a question asked in several parts.
+    static func isTabLine(_ line: String) -> Bool {
+        let text = line.trimmingCharacters(in: .whitespaces)
+        return (text.contains("☐ ") || text.contains("☒ ")) && (text.hasPrefix("←") || text.contains("✔ Submit"))
+    }
+
+    static func tabsIn(_ line: String) -> [Tab] {
+        line.components(separatedBy: "  ").compactMap { part in
+            let text = part.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("☐ ") { return Tab(label: String(text.dropFirst(2)), answered: false) }
+            if text.hasPrefix("☒ ") { return Tab(label: String(text.dropFirst(2)), answered: true) }
+            return nil
+        }
     }
 
     /// "❯ 1. Red" / "  2. Green", each maybe followed by more-indented description lines; a rule may split the list.
@@ -81,7 +139,12 @@ struct ClaudePrompt: Equatable {
             let text = line.trimmingCharacters(in: .whitespaces)
             if let option = numbered(line) {
                 found.insert((index, option.number, option.label, option.selected, option.column), at: 0)
-            } else if let row = line.firstMatch(of: /^(\s*)(❯\s*)?[▸▾→]\s+(.+)$/) {
+            } else if let row = line.firstMatch(of: /^(\s*)(❯)?\s*Submit$/) {
+                // A multiple-choice question's "Submit", reached with the arrows under its options.
+                let column = found.first?.column ?? max(0, row.output.1.count - 3)
+                found.insert((index, nil, "Submit", row.output.2 != nil, column), at: 0)
+            } else if !found.contains(where: { $0.number == 1 }),  // above option 1: the answers a review lists
+                      let row = line.firstMatch(of: /^(\s*)(❯\s*)?[▸▾→]\s+(.+)$/) {
                 let column = row.output.1.count + (row.output.2.map(\.count) ?? 0)
                 found.insert((index, nil, String(row.output.3).trimmingCharacters(in: .whitespaces), row.output.2 != nil, column), at: 0)
             } else if text.isEmpty || isRule(text) || text.firstMatch(of: /^[↑↓] \d+ more$/) != nil {
@@ -101,12 +164,19 @@ struct ClaudePrompt: Equatable {
         var options: [Option] = []
         for (position, item) in found.enumerated() {
             let end = position + 1 < found.count ? found[position + 1].line : block.count
+            // "[✔] Large": a multiple-choice box.
+            var label = item.label
+            var checked: Bool?
+            if let box = label.firstMatch(of: /^\[(.)\]\s*(.*)$/) {
+                checked = box.output.1 != " "
+                label = String(box.output.2)
+            }
             let detail = block[(item.line + 1)..<end]
                 .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty && !isRule($0) && $0 != item.label && $0.firstMatch(of: /^[↑↓] \d+ more$/) == nil }
+                .filter { !$0.isEmpty && !isRule($0) && $0 != label && $0.firstMatch(of: /^[↑↓] \d+ more$/) == nil }
                 .joined(separator: " ")
-            options.append(Option(index: position, number: item.number, label: item.label,
-                                  detail: detail.isEmpty ? nil : detail, isSelected: item.selected))
+            options.append(Option(index: position, number: item.number, label: label,
+                                  detail: detail.isEmpty ? nil : detail, isSelected: item.selected, checked: checked))
         }
         return (options, found[0].line)
     }
@@ -176,7 +246,7 @@ struct ClaudePrompt: Equatable {
     /// "☐ Color" → "Color" (AskUserQuestion's tab), and the box-drawing frame some prompts sit in.
     private static func cleanTitle(_ text: String) -> String {
         var text = text.trimmingCharacters(in: CharacterSet(charactersIn: "│╭╮╰╯ "))
-        for mark in ["☐ ", "☑ ", "✔ ", "□ "] where text.hasPrefix(mark) { text.removeFirst(mark.count) }
+        for mark in ["☐ ", "☑ ", "☒ ", "✔ ", "□ "] where text.hasPrefix(mark) { text.removeFirst(mark.count) }
         return text.trimmingCharacters(in: .whitespaces)
     }
 }
@@ -451,21 +521,53 @@ struct ClaudePromptCard: View {
     /// Any other key the prompt offers.
     var press: ([UInt8]) -> Void = { _ in }
 
+    private var heading: String {
+        if prompt.isPlanApproval { return "Approve Claude's plan?" }
+        return prompt.title.first ?? "Claude is asking"
+    }
+
+    /// The lines under the heading: a review's answers each on a line, the rest as one paragraph.
+    private var subtitle: String? {
+        let rest = prompt.isPlanApproval ? [] : Array(prompt.title.dropFirst())
+        guard !rest.isEmpty else { return nil }
+        let isReview = rest.contains { $0.hasPrefix("●") || $0.hasPrefix("→") }
+        return rest.joined(separator: isReview ? "\n" : " ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if prompt.tabs.count > 1 {
+                HStack(spacing: 4) {
+                    tabArrow("chevron.left", keys: ClaudeKey.left, help: "Previous question")
+                    ForEach(prompt.tabs) { tab in
+                        HStack(spacing: 3) {
+                            Image(systemName: tab.answered ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(tab.answered ? Color.green.opacity(0.85) : .white.opacity(0.4))
+                            Text(tab.label).font(.system(size: 10, weight: .medium))
+                        }
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(.white.opacity(0.07)))
+                        .foregroundStyle(.white.opacity(0.75))
+                    }
+                    tabArrow("chevron.right", keys: ClaudeKey.right, help: "Next question")
+                    Spacer(minLength: 0)
+                }
+            }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "questionmark.bubble.fill").font(.system(size: 11)).foregroundStyle(.orange)
-                Text(prompt.title.first ?? "Claude is asking").font(.system(size: 12, weight: .semibold))
+                Image(systemName: prompt.isPlanApproval ? "list.bullet.clipboard.fill" : "questionmark.bubble.fill")
+                    .font(.system(size: 11)).foregroundStyle(.orange)
+                Text(heading).font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white).lineLimit(2)
                 Spacer(minLength: 6)
                 Button("Cancel", action: cancel)
                     .buttonStyle(.plain).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5))
                     .help("Esc in Claude's terminal")
             }
-            if prompt.title.count > 1 {
-                Text(prompt.title.dropFirst().joined(separator: " "))
+            if let subtitle {
+                Text(subtitle)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(6).fixedSize(horizontal: false, vertical: true)
             }
             // A long list (the rewind list grows with every prompt) scrolls inside the card.
             ScrollViewReader { proxy in
@@ -493,6 +595,14 @@ struct ClaudePromptCard: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.12)))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.25)))
     }
+
+    private func tabArrow(_ symbol: String, keys: [UInt8], help: String) -> some View {
+        Button { press(keys) } label: {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold)).frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.5)).help(help)
+    }
 }
 
 private struct PromptOptionRow: View {
@@ -500,16 +610,15 @@ private struct PromptOptionRow: View {
     let action: () -> Void
     @State private var hovering = false
 
+    private var isSubmit: Bool { option.number == nil && option.label == "Submit" }
+
     var body: some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(option.number.map { "\($0)" } ?? "•")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .frame(width: 14, alignment: .trailing)
+                marker.frame(width: 14, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(option.label).font(.system(size: 11.5, weight: option.isSelected ? .semibold : .regular))
-                        .foregroundStyle(.white.opacity(0.95))
+                    Text(option.label).font(.system(size: 11.5, weight: option.isSelected || isSubmit ? .semibold : .regular))
+                        .foregroundStyle(isSubmit ? Color.orange : .white.opacity(0.95))
                     if let detail = option.detail {
                         Text(detail).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
                     }
@@ -525,5 +634,19 @@ private struct PromptOptionRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+
+    /// A box for a multiple-choice option, its number for a plain one, an arrow for Submit.
+    @ViewBuilder private var marker: some View {
+        if let checked = option.checked {
+            Image(systemName: checked ? "checkmark.square.fill" : "square")
+                .font(.system(size: 11)).foregroundStyle(checked ? Color.orange : .white.opacity(0.45))
+        } else if isSubmit {
+            Image(systemName: "arrow.right.circle.fill").font(.system(size: 11)).foregroundStyle(.orange)
+        } else {
+            Text(option.number.map { "\($0)" } ?? "•")
+                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.45))
+        }
     }
 }

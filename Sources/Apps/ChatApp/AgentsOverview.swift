@@ -816,8 +816,8 @@ private struct AgentRow: View {
 
     /// What's happening, in a few words: why it looks stuck, else from the bridge when it's fresh, else the phase.
     private var status: String {
-        if let notice = app.stuck[agent.id] { return "Stuck: " + notice.line }
-        if let activity = app.sessionActivity[agent.id], activity.isFresh(), agent.phase == .working || activity.isTurnRunning {
+        if let notice = app.stuck[agent.id] { return "Stuck · " + notice.signal.what }
+        if let activity = app.sessionActivity[agent.id], activity.isFresh(), agent.phase == .working {
             return activity.lastAction
         }
         return switch agent.phase {
@@ -863,6 +863,7 @@ private struct AgentRow: View {
                         Text("·")
                     }
                     Text(status).foregroundStyle(statusTint)
+                        .help(app.stuck[agent.id]?.why ?? "")
                     if agent.kind == .interactive { Text("·"); Text("in your editor") }
                     if let started = agent.startedAt {
                         Text("·")

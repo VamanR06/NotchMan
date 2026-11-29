@@ -20,14 +20,14 @@ struct StuckSignal: Equatable {
     /// What it keeps doing, for the "why" and to tell one stuck spell from the next.
     let subject: String
 
-    /// A few words, used when there's no explanation.
+    /// A few words: the toast and the agent's row show this.
     var what: String {
         switch kind {
         case .failing: "\(subject) keeps failing"
-        case .looping: "it keeps repeating \(subject)"
-        case .hung: "\(subject) has been running for over five minutes"
-        case .silent: "nothing's happened for five minutes"
-        case .churning: "it keeps editing \(subject)"
+        case .looping: "repeating \(subject)"
+        case .hung: "\(subject) running 5+ min"
+        case .silent: "quiet for 5 min"
+        case .churning: "re-editing \(subject)"
         }
     }
 }
@@ -63,7 +63,7 @@ enum StuckRules {
         if case .command(let command) = call.detail {
             let first = command.split(separator: "\n").first.map(String.init) ?? command
             let line = first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            return "`" + (line.count > 60 ? String(line.prefix(60)) + "…" : line) + "`"
+            return line.count > 32 ? String(line.prefix(32)) + "…" : line
         }
         if let path = call.path { return (path as NSString).lastPathComponent }
         return call.summary.isEmpty ? call.name : "\(call.name) (\(call.summary.prefix(50)))"
@@ -168,19 +168,20 @@ enum HaikuNote {
         """
 }
 
-/// A stuck agent as the notch shows it: the rule that fired, and Haiku's sentence on why once it's back.
+/// A stuck agent as the notch shows it: the rule that fired (a few words), and Haiku's sentence on why once it's back
+/// (on hover, not in your face).
 struct StuckNotice: Equatable {
     let signal: StuckSignal
     var why: String?
 
-    var line: String { why ?? (signal.what.prefix(1).uppercased() + signal.what.dropFirst()) }
+    var line: String { signal.what.prefix(1).uppercased() + signal.what.dropFirst() }
 }
 
 extension ChatApp {
     static let superviseInterval: Duration = .seconds(20)
 
     /// Every 20 seconds, checks each working background agent's current turn against the stuck rules. A new spell
-    /// gets a notification and a line on its row; it clears once the agent moves on.
+    /// gets a short toast from the notch and a line on its row; it clears once the agent moves on.
     func startSupervising() {
         supervisor?.cancel()
         supervisor = Task { [weak self] in
@@ -210,18 +211,16 @@ extension ChatApp {
                   let why = await HaikuNote.ask(system: HaikuNote.stuck.text,
                                                 data: StuckRules.evidence(signal, entries: entries), claudePath: claude),
                   stuck[agent.id]?.signal == signal else { continue }
-            stuck[agent.id]?.why = AgentNotifications.firstLine(why)
-            notifyStuck(agent)  // replaces the first one, now with the reason
+            stuck[agent.id]?.why = AgentNotifications.firstLine(why)  // shown on hover over its row
         }
     }
 
+    /// One glance from the notch: which agent, and a few words on what it's stuck on.
     private func notifyStuck(_ agent: ClaudeAgent) {
         guard let notice = stuck[agent.id] else { return }
-        context?.notify(NotchNotification(id: "agent:" + agent.id, title: "\(agent.name) looks stuck", body: notice.line,
-                                          payload: ["agent": agent.id],
-                                          actions: [NotchNotificationAction(id: "reply", title: "Reply",
-                                                                            textInput: "Tell Claude what to do…")],
-                                          urgency: .normal, thread: agent.id))
+        let name = agent.name.count > 24 ? String(agent.name.prefix(24)) + "…" : agent.name
+        context?.showTransient(NotchTransient(id: "agent.stuck", systemImage: "exclamationmark.triangle.fill",
+                                              text: "\(name) · \(notice.signal.what)", tint: .orange, duration: 5))
     }
 
     /// What an approval's call does and why the agent wants it, in plain words: Haiku gets the call and the last few

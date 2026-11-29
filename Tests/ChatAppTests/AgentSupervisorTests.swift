@@ -24,7 +24,7 @@ import Testing
     @Test func theSameCallFailingThreeTimes() {
         let entries = [prompt(), bash("swift test", failed: true), edit("/a.swift"), bash("swift test", failed: true),
                        edit("/a.swift"), bash("swift  test", failed: true)]
-        #expect(StuckRules.signal(entries: entries, lastWrite: now, now: now) == StuckSignal(kind: .failing, subject: "`swift test`"))
+        #expect(StuckRules.signal(entries: entries, lastWrite: now, now: now) == StuckSignal(kind: .failing, subject: "swift test"))
     }
 
     @Test func failuresInAnEarlierTurnDontCount() {
@@ -61,7 +61,7 @@ import Testing
 
     @Test func evidenceIsDataAboutTheTurn() {
         let entries = [prompt(), bash("swift test", failed: true)]
-        let text = StuckRules.evidence(StuckSignal(kind: .failing, subject: "`swift test`"), entries: entries)
+        let text = StuckRules.evidence(StuckSignal(kind: .failing, subject: "swift test"), entries: entries)
         #expect(text.contains("swift test") && text.contains("failed") && text.contains("keeps failing"))
     }
 }
