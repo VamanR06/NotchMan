@@ -9,10 +9,12 @@ struct AgentSessionView: View {
     @Bindable var terminal: AgentTerminal
     @State private var draft: String
 
-    init(app: ChatApp, terminal: AgentTerminal, draft: String = "") {
+    init(app: ChatApp, terminal: AgentTerminal) {
         self.app = app
         self.terminal = terminal
-        _draft = State(initialValue: draft)
+        // Whatever you'd typed before the notch closed is still there.
+        _draft = State(initialValue: terminal.draft)
+        _images = State(initialValue: terminal.draftImages)
     }
     @State private var preview: FilePreview?
     @FocusState private var composerFocused: Bool
@@ -46,6 +48,17 @@ struct AgentSessionView: View {
     @State private var suggestionIndex = 0
     /// The draft the suggestions were closed for (Esc), so they don't reopen until it changes.
     @State private var dismissedFor: String?
+    /// Claude's plan shows beside the conversation: on its own while it asks you to approve the plan, or when you
+    /// open it from the footer.
+    @State private var showPlan = false
+    /// The plan was opened for an approval (not by you), so it goes again once that's answered.
+    @State private var planOpenedForApproval = false
+
+    /// Claude's plan file, if it has written one: the one its approval names, else the session's latest.
+    private var planPath: String? {
+        let path = claudePrompt?.planPath ?? transcript.planFile
+        return path.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+    }
 
     private var transcript: SessionTranscript { terminal.transcript }
     private var approvals: [ApprovalRequest] { app.approvals.filter { $0.sessionID == terminal.agent.id } }
@@ -61,9 +74,13 @@ struct AgentSessionView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            if !transcript.todos.isEmpty, isWorking || transcript.todos.contains(where: { $0.status != .completed }) {
-                PlanStrip(todos: transcript.todos).transition(.opacity)
+            // An approved plan's steps (nothing ticks them off) show while Claude works on them; Claude's own list
+            // stays while any of it is left.
+            if !transcript.todos.isEmpty,
+               isWorking || (!transcript.todosFromPlan && transcript.todos.contains { $0.status != .completed }) {
+                PlanStrip(todos: transcript.todos, tracked: !transcript.todosFromPlan).transition(.opacity)
             }
+            HStack(spacing: 6) {
             ZStack(alignment: .bottomLeading) {
                 conversation
                 if let preview {
@@ -78,6 +95,15 @@ struct AgentSessionView: View {
                         .padding(.leading, 8).padding(.bottom, 6)
                         .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
                         .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity)
+                if showPlan, let planPath {
+                    PlanPanel(path: planPath, openInEditor: { app.editor.open($0) }) {
+                        withAnimation(.easeOut(duration: 0.15)) { showPlan = false }
+                    }
+                    .frame(minWidth: 260, idealWidth: 360, maxWidth: 420)
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
             }
             if let claudeScreen, claudePrompt == nil {
@@ -126,6 +152,16 @@ struct AgentSessionView: View {
         .onChange(of: menuOpen) { _, open in
             // A menu opened (yours, or Claude asking): put the keyboard on it.
             if open { composerFocused = true }
+        }
+        .onChange(of: claudePrompt?.isPlanApproval == true) { _, approving in
+            // Claude asks you to approve its plan: show the whole plan beside the session while you decide.
+            if approving, !showPlan, planPath != nil {
+                planOpenedForApproval = true
+                withAnimation(.easeOut(duration: 0.2)) { showPlan = true }
+            } else if !approving, planOpenedForApproval {
+                planOpenedForApproval = false
+                withAnimation(.easeOut(duration: 0.2)) { showPlan = false }
+            }
         }
         .onChange(of: transcript.withdrawnPrompt) { _, text in
             guard let text, text != withdrawn else { return }
@@ -277,6 +313,9 @@ struct AgentSessionView: View {
                 }
             }
             .onChange(of: terminal.id) { _, _ in
+                // Another session in the same view: its own unsent message.
+                draft = terminal.draft
+                images = terminal.draftImages
                 shownCount = Self.page
                 follow = true
                 unseenBelow = false
@@ -418,15 +457,19 @@ struct AgentSessionView: View {
             .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(composerFocused ? 0.3 : 0.15)).frame(height: 1) }
             composerFooter
         }
-        .onChange(of: draft) { _, _ in refreshSuggestions() }
+        .onChange(of: draft) { _, text in
+            terminal.draft = text
+            refreshSuggestions()
+        }
+        .onChange(of: images) { _, files in terminal.draftImages = files }
         .onChange(of: ProjectFiles.shared.files[terminal.agent.cwd]?.count) { _, _ in refreshSuggestions() }
     }
 
     private var composerLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("❯").font(Self.mono).foregroundStyle(.white.opacity(composerFocused ? 0.9 : 0.5))
-            TextField(menuOpen ? "Keys go to Claude's menu — arrows, Return, Esc, or type to search"
-                      : terminal.isRunning ? "Message \(terminal.agent.name)…" : "Detached — reattach to send",
+            TextField(menuOpen ? "Keys go to Claude's menu"
+                      : terminal.isRunning ? "Message Claude…" : "Detached — reattach to send",
                       text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(Self.mono)
@@ -519,6 +562,17 @@ struct AgentSessionView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.white.opacity(0.55))
                     .help("Interrupt Claude (Esc)")
+                }
+                if planPath != nil {
+                    Button {
+                        planOpenedForApproval = false
+                        withAnimation(.easeOut(duration: 0.15)) { showPlan.toggle() }
+                    } label: {
+                        Label("Plan", systemImage: "list.bullet.clipboard").font(.system(size: 10, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(showPlan ? Color.orange : .white.opacity(0.55))
+                    .help(showPlan ? "Hide Claude's plan" : "Show Claude's plan beside the session")
                 }
                 if backgroundShells > 0 {
                     Button { openBackgroundTasks() } label: {

@@ -58,15 +58,20 @@ struct ClaudeAgent: Identifiable, Hashable {
     /// busy / idle.
     let status: String?
     let startedAt: Date?
+    /// Its session file says the turn is over (Claude's last message and the turn's duration are written), whatever
+    /// `claude agents` still reports. Set by the monitor.
+    var turnEnded = false
 
     var project: String { URL(fileURLWithPath: cwd).lastPathComponent }
 
+    /// `state` is the background job's ("working" for as long as the session is open, even waiting on you); `status`
+    /// is the process's own busy / idle. A job that's "working" but idle has finished its turn.
     var phase: Phase {
         switch state {
         case "blocked": return .needsYou
-        case "working": return .working
         case "done": return .done
-        default: return status == "busy" ? .working : .idle
+        case "working": return status == "idle" || turnEnded ? .done : .working
+        default: return status == "busy" && !turnEnded ? .working : .idle
         }
     }
 
@@ -363,7 +368,16 @@ final class ClaudeAgentsMonitor {
         do {
             // --all keeps finished background sessions listed after their process ends (attaching revives them).
             let output = try await Shell.run(path, ["agents", "--json", "--all"])
-            let events = apply(try ClaudeAgent.decodeList(Data(output.utf8)), now: Date())
+            var fresh = try ClaudeAgent.decodeList(Data(output.utf8))
+            // `claude agents` can keep calling a session busy after its turn: its session file has the last word.
+            let busy = fresh.indices.filter { fresh[$0].phase == .working }.map { ($0, fresh[$0].id) }
+            if !busy.isEmpty {
+                let ended = await Task.detached(priority: .utility) {
+                    busy.filter { TurnState.ended(sessionID: $0.1) }.map(\.0)
+                }.value
+                for index in ended { fresh[index].turnEnded = true }
+            }
+            let events = apply(fresh, now: Date())
             error = nil
             if !events.isEmpty { onEvents?(events) }
         } catch {

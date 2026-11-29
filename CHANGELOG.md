@@ -6,6 +6,32 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-11-29
+
+### Added
+- **Claude's plan beside the session (Agents):** when Claude asks you to approve a plan, the whole plan file renders
+  as Markdown in a panel next to the conversation, and goes away once you answer. A Plan button in the session
+  footer opens it any time, and it follows Claude's edits. No more `/plan` or ctrl+g to read it.
+- **Your unsent message stays:** text and images in a session's message box survive the notch closing or switching
+  sessions, like Claude Code's own input box.
+
+### Changed
+- **Stuck agents get a short notch toast** ("fix-build · swift test keeps failing") instead of two wordy
+  notifications. The row says "Stuck · …"; the explanation of why shows on hover.
+- The message box placeholder is "Message Claude…", not the session's name (often the whole first prompt).
+- The task strip reads "Tasks 3/6", so it isn't confused with the plan.
+
+### Fixed
+- **Sessions showed "working" after they'd finished.** `claude agents` reports a finished background session as
+  working but idle; NotchMan now goes by idle, and by the session file's end-of-turn marker over a stale busy.
+  This also stops false "quiet for five minutes" stuck alerts.
+- **Question menus:** a question in several parts showed its tab row as a garbled title; multiple-choice boxes and
+  the Submit row were lost; and the "Review your answers" screen and the plan approval (neither has an
+  "Esc to cancel" footer) never showed as cards. All now match Claude Code 2.1.330's screens.
+- **Prompts you sent while Claude worked** (typed, or a notification reply) were missing from the session view.
+- **Approved plans didn't seed the task strip:** Claude Code now keeps the plan in its plan file rather than the
+  approval call, so the steps are read from there.
+
 ## [1.6.1] — 2026-11-24
 
 ### Fixed
