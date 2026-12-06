@@ -46,8 +46,11 @@ enum ReplyWatcher {
                 if (!type.includes('text/event-stream') || !response.body) return;
                 const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
                 const url = typeof input === 'string' ? input : String((input && input.url) || input || '');
-                // Replies are POSTed; a reply picked up again after a reload is a GET to a …stream URL.
-                if (method !== 'POST' && !/stream|resume|completion/i.test(url)) return;
+                // Only the site's reply endpoint: sites keep other streams open for good (sync, notifications),
+                // and one of those counted as a reply that never ended.
+                let path = url;
+                try { path = new URL(url, location.href).pathname; } catch (e) {}
+                if (!(\(service.replyStreamTest))(method, path)) return;
                 const reader = response.clone().body.getReader();
                 const id = next++;
                 open.set(id, location.pathname);
@@ -172,6 +175,17 @@ enum ReplyWatcher {
 }
 
 extension ChatService {
+    /// A JavaScript `(method, path) => bool`: whether a streamed response is this site's reply. ChatGPT's is
+    /// `/backend-api/(f/)conversation` (and its resume under it), Claude's `…/chat_conversations/<id>/completion`
+    /// (or retry_completion, or a resumed stream under the conversation).
+    var replyStreamTest: String {
+        switch self {
+        case .chatgpt: #"(method, path) => /^\/backend-(?:api|anon)\/(?:f\/)?conversation(?:\/|$)/.test(path)"#
+        case .claude: #"(method, path) => /\/chat_conversations\/[^/]+\/(?:retry_completion|completion|stream|resume)/.test(path)"#
+        case .muse: #"(method, path) => method === 'POST' || /stream|resume|completion/i.test(path)"#
+        }
+    }
+
     /// `conversation(at:)`'s rule for a page path, as a JavaScript regex.
     var conversationPathPattern: String {
         switch self {

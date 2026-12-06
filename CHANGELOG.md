@@ -6,6 +6,13 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+## [1.7.1] — 2026-12-05
+
+### Fixed
+- **The Claude tab kept spinning when nothing was being written.** Any streamed response claude.ai kept open (not
+  just a reply) counted as Claude writing, and never ended. Only each site's own reply stream counts now. A page
+  that reloads mid-reply also drops the old "writing", and the page-loading spinner gives up after 8 seconds.
+
 ## [1.7.0] — 2026-11-29
 
 ### Added

@@ -15,7 +15,7 @@ import WebKit
         var events: [ReplyEvent] = []
         var states: [ReplyState] { events.compactMap { if case .state(let state) = $0 { state } else { nil } } }
 
-        init(path: String = ReplyWatcherTests.chatA, body: String = "") async throws {
+        init(path: String = ReplyWatcherTests.chatA, body: String = "", service: ChatService = .chatgpt) async throws {
             web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
             // Stands in for the site's network before the watcher wraps it (as the real fetch would be).
             web.configuration.userContentController.addUserScript(WKUserScript(source: """
@@ -35,10 +35,10 @@ import WebKit
             window = NSWindow(contentRect: web.frame, styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = web
-            ReplyWatcher.install(in: web.configuration.userContentController, service: .chatgpt,
+            ReplyWatcher.install(in: web.configuration.userContentController, service: service,
                                  handler: ReplyMessageProxy { [weak self] in self?.events.append($0) })
             web.loadHTMLString("<html><head><title>Trip plan</title></head><body><form id=\"composer\"></form>\(body)</body></html>",
-                               baseURL: URL(string: "https://chatgpt.com\(path)"))
+                               baseURL: URL(string: service == .claude ? "https://claude.ai\(path)" : "https://chatgpt.com\(path)"))
             for _ in 0..<60 where web.isLoading { try await Task.sleep(for: .milliseconds(50)) }
             try await Task.sleep(for: .milliseconds(300))
         }
@@ -167,6 +167,30 @@ import WebKit
         try await page.js("__end()")
         try await page.wait(for: 2)
         #expect(page.states.last == ReplyState(busy: false, title: "Trip plan", path: "/c/cccc3333-0000", via: "quiet"))
+    }
+
+    static let claudeChat = "/chat/0b6f3c2e-1d4a-4c8e-9f00-123456789abc"
+
+    /// claude.ai keeps streams open that aren't replies; one of them left the Claude tab "writing" for good.
+    @Test func claudesOtherStreamsArentAReply() async throws {
+        let page = try await Page(path: "/new", service: .claude)
+        defer { page.close() }
+        try await page.send("/api/organizations/org1/sync/stream", method: "GET")
+        try await page.send("/api/organizations/org1/events", method: "POST")
+        try await page.send("/api/event_logging/batch", method: "POST")
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(page.events.isEmpty)
+    }
+
+    @Test func claudesCompletionStreamIsTheReply() async throws {
+        let page = try await Page(path: Self.claudeChat, service: .claude)
+        defer { page.close() }
+        try await page.send("/api/organizations/org1/chat_conversations/0b6f3c2e-1d4a-4c8e-9f00-123456789abc/completion")
+        try await page.wait(for: 1)
+        #expect(page.states.first?.busy == true && page.states.first?.via == "stream")
+        try await page.js("__end()")
+        try await page.wait(for: 2)
+        #expect(page.states.last?.busy == false)
     }
 }
 
