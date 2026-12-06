@@ -293,9 +293,7 @@ public final class ChatApp: NotchApp {
         })
         observations.append(view.observe(\.isLoading, options: [.new]) { [weak self] _, change in
             let isLoading = change.newValue ?? false
-            Task { @MainActor in
-                if isLoading { self?.loading.insert(service) } else { self?.loading.remove(service) }
-            }
+            Task { @MainActor in self?.pageLoading(service, isLoading) }
         })
         view.load(URLRequest(url: service.home))
         webViews[service] = view
@@ -407,6 +405,26 @@ public final class ChatApp: NotchApp {
     }
     return false;
     """
+
+    /// How long the toolbar spinner shows for a page load at most: a site can leave one request hanging, and WebKit
+    /// then reports the page as loading long after it's usable.
+    static let pageLoadSpinnerLimit: Duration = .seconds(8)
+
+    /// A page started or finished loading. A new page (a reload, the web process restarting) starts its reply
+    /// watcher afresh and never reports the end of a reply the old one saw start, so the old "writing" goes; the new
+    /// page says so again if the reply is really still going.
+    func pageLoading(_ service: ChatService, _ isLoading: Bool) {
+        guard isLoading else {
+            loading.remove(service)
+            return
+        }
+        loading.insert(service)
+        busySince[service] = nil
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.pageLoadSpinnerLimit)
+            self?.loading.remove(service)
+        }
+    }
 
     // MARK: - Reply notifications
 
