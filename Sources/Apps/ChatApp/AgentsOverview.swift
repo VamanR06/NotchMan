@@ -360,8 +360,8 @@ struct AgentSections: View {
 }
 
 /// Agents in folders: each project's sessions (worktrees count as their repo) in its own folder unless you moved
-/// them into another one, under a row you can fold; a project's folder with one session is just that session's row.
-/// Most urgent first, like the status view.
+/// them into another one, under a row you can fold, even when it holds a single session. Most urgent first, like
+/// the status view.
 struct AgentProjectTree: View {
     let app: ChatApp
     /// Lazy inside the scroll view; plain when rendered on its own (e.g. in tests).
@@ -385,28 +385,24 @@ struct AgentProjectTree: View {
         let done = projects.filter { $0.phase == .done && !$0.agents.isEmpty }
         let hidden = searching || app.showAllCompleted ? [] : Set(done.dropFirst(AgentSections.recentDone).map(\.id))
         ForEach(projects.filter { !hidden.contains($0.id) }) { project in
-            if project.showsAsRow, let agent = project.agents.first {
-                AgentRow(app: app, agent: agent)
-            } else {
-                let expanded = searching || (app.projectExpansion[project.id] ?? project.startsExpanded)
-                ProjectRow(app: app, project: project, expanded: expanded)
-                if expanded {
-                    Group {
-                        ForEach(project.agents) { agent in
-                            AgentRow(app: app, agent: agent, treeFolder: project.path)
-                        }
-                        if project.agents.isEmpty {
-                            Text("Drag sessions here, or right-click one → Move to Folder.")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.white.opacity(0.4))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 4)
-                        }
+            let expanded = searching || (app.projectExpansion[project.id] ?? project.startsExpanded)
+            ProjectRow(app: app, project: project, expanded: expanded)
+            if expanded {
+                Group {
+                    ForEach(project.agents) { agent in
+                        AgentRow(app: app, agent: agent, treeFolder: project.path)
                     }
-                    .padding(.leading, 20)
-                    .overlay(alignment: .leading) {
-                        Rectangle().fill(.white.opacity(0.12)).frame(width: 1).padding(.leading, 12)
+                    if project.agents.isEmpty {
+                        Text("Drag sessions here, or right-click one → Move to Folder.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.4))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
                     }
+                }
+                .padding(.leading, 20)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.12)).frame(width: 1).padding(.leading, 12)
                 }
             }
         }

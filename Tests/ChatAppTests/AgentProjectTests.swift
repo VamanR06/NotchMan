@@ -25,8 +25,6 @@ import Testing
         #expect(notchMan.phase == .working)
         #expect(notchMan.startsExpanded)
         #expect(notchMan.summary == "1 working · 1 done")
-        #expect(!notchMan.showsAsRow)
-        #expect(projects[0].showsAsRow, "a project's folder with one session is just its row")
         #expect(!projects[2].startsExpanded)
     }
 
@@ -45,8 +43,6 @@ import Testing
         #expect(projects.map(\.name) == ["Later", "NotchMan", "NotchMan + JobManager", "me"])
         #expect(projects[1].agents.map(\.id) == ["1", "2"])
         #expect(projects[2].agents.map(\.id) == ["3"])
-        #expect(!projects[2].showsAsRow, "a folder you made always shows as a folder")
-        #expect(projects[3].showsAsRow)
         #expect(AgentProject.missingProjects([agent("4", "/Users/me", state: nil, ago: 1)], folders: [notchMan]) == ["/Users/me"])
     }
 
@@ -104,6 +100,8 @@ import Testing
             agent("4", "/Users/me/GitHub/JobManager", state: "working", status: "busy", ago: 60),
             agent("5", "/Users/me/GitHub/coachbot", state: "done", ago: 86400),
             agent("6", "/Users/me/GitHub/coachbot/.claude/worktrees/fix-chat", state: "done", ago: 90000),
+            // A project with one session still shows as its folder.
+            agent("7", "/Users/me/Coding/DeploymentManager", state: "working", status: "busy", ago: 120),
         ], now: now)
         let app = ChatApp()
         app.useAgentMonitor(monitor)

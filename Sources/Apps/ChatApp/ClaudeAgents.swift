@@ -167,8 +167,6 @@ struct AgentProject: Identifiable, Equatable {
     var name: String { folder.name }
     /// The project it collects sessions from, if any.
     var path: String? { folder.projects.first }
-    /// A project's own folder with one session shows as just that session's row, to keep the list short.
-    var showsAsRow: Bool { folder.isAutomatic && agents.count == 1 }
     /// The most urgent of its sessions'.
     var phase: ClaudeAgent.Phase { agents.map(\.phase).min() ?? .idle }
     var latest: Date { agents.compactMap(\.startedAt).max() ?? .distantPast }
