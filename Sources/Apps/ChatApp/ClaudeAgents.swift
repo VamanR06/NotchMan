@@ -167,13 +167,12 @@ struct AgentProject: Identifiable, Equatable {
     var name: String { folder.name }
     /// The project it collects sessions from, if any.
     var path: String? { folder.projects.first }
-    /// A project's own folder with one session shows as just that session's row, to keep the list short.
-    var showsAsRow: Bool { folder.isAutomatic && agents.count == 1 }
     /// The most urgent of its sessions'.
     var phase: ClaudeAgent.Phase { agents.map(\.phase).min() ?? .idle }
     var latest: Date { agents.compactMap(\.startedAt).max() ?? .distantPast }
-    /// Open while something in it needs you or is working; finished and idle projects start folded.
-    var startsExpanded: Bool { phase <= .working && !agents.isEmpty }
+    /// Open while something in it needs you or is working, or when it holds a single session (folding it would only
+    /// hide that one row); other finished and idle folders start folded.
+    var startsExpanded: Bool { agents.count == 1 || (phase <= .working && !agents.isEmpty) }
 
     /// "1 needs you · 2 working · 3 done"
     var summary: String {

@@ -276,8 +276,8 @@ One place for AI work. The **Overview** tab shows the three web chats (writing /
 Code session on this Mac — CLI, VS Code and background agents — read from `claude agents --json` whenever Claude
 Code's session files change. They're listed in folders you can fold, each showing the most urgent state among its
 sessions; folders with something needing you or working come first and start open. NotchMan makes a folder per
-project, which collects that project's sessions on its own (worktrees count as their repo); a project's folder
-with a single session shows as just that session. Any folder can be renamed (it keeps collecting its project) or
+project, which collects that project's sessions on its own (worktrees count as their repo), even when it has a
+single session (that folder starts open). Any folder can be renamed (it keeps collecting its project) or
 deleted (its sessions go back to their project's folder, made afresh if needed). Make more with the folder-plus
 button beside the search — say one for a session that works on two projects — then drag sessions onto a folder or
 right-click a session → Move to Folder (Move All to Folder on a folder). A moved session shows its own project's
