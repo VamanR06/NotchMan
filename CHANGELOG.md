@@ -6,6 +6,10 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+### Changed
+- **Every project shows as its folder on the Overview.** A project with one session used to show as just that
+  session, with the project's name in small text under it. Now it shows as its folder, open, with the session inside.
+
 ## [1.7.1] — 2026-12-05
 
 ### Fixed

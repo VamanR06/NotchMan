@@ -25,7 +25,12 @@ import Testing
         #expect(notchMan.phase == .working)
         #expect(notchMan.startsExpanded)
         #expect(notchMan.summary == "1 working · 1 done")
-        #expect(!projects[2].startsExpanded)
+        // A project with one session is still its own folder, and starts open even once that session is done.
+        #expect(projects[2].folder.isAutomatic && projects[2].agents.map(\.id) == ["4"])
+        #expect(projects[2].startsExpanded)
+        let more = AgentProject.group([agent("5", "/Users/me/a", state: "done", ago: 5),
+                                       agent("6", "/Users/me/a", state: "done", ago: 6)], folders: [])
+        #expect(!more[0].startsExpanded, "a finished folder with several sessions starts folded")
     }
 
     @Test func movedSessionsLeaveTheirProjectsFolder() {

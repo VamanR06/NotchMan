@@ -170,8 +170,9 @@ struct AgentProject: Identifiable, Equatable {
     /// The most urgent of its sessions'.
     var phase: ClaudeAgent.Phase { agents.map(\.phase).min() ?? .idle }
     var latest: Date { agents.compactMap(\.startedAt).max() ?? .distantPast }
-    /// Open while something in it needs you or is working; finished and idle projects start folded.
-    var startsExpanded: Bool { phase <= .working && !agents.isEmpty }
+    /// Open while something in it needs you or is working, or when it holds a single session (folding it would only
+    /// hide that one row); other finished and idle folders start folded.
+    var startsExpanded: Bool { agents.count == 1 || (phase <= .working && !agents.isEmpty) }
 
     /// "1 needs you · 2 working · 3 done"
     var summary: String {
