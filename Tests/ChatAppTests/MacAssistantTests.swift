@@ -49,6 +49,22 @@ import Testing
         }
     }
 
+    @Test func connectorReadsRunWritesAsk() {
+        for tool in ["mcp__claude_ai_Trello__trelloReadBoard", "mcp__claude_ai_Trello__trelloSearch",
+                     "mcp__claude_ai_Trello__trelloReadPlanner", "mcp__claude_ai_Notion__notion-fetch",
+                     "mcp__claude_ai_Notion__notion-search", "mcp__claude_ai_Notion__notion-query-data-sources",
+                     "mcp__claude_ai_Notion__notion-get-comments", "mcp__claude_ai_Notion__notion-calendar-list-events"] {
+            #expect(MacAssistant.connectorToolOnlyReads(tool), "\(tool)")
+        }
+        for tool in ["mcp__claude_ai_Trello__trelloWriteCard", "mcp__claude_ai_Trello__trelloWriteList",
+                     "mcp__claude_ai_Notion__notion-create-pages", "mcp__claude_ai_Notion__notion-delete-pages",
+                     "mcp__claude_ai_Notion__notion-update-page", "mcp__claude_ai_Notion__notion-move-pages",
+                     "mcp__claude_ai_Notion__notion-get-file-download-urls", "mcp__claude_ai_Notion__notion-download-attachment",
+                     "mcp__claude_ai_Notion__notion-calendar-create-events", "Bash"] {
+            #expect(!MacAssistant.connectorToolOnlyReads(tool), "\(tool)")
+        }
+    }
+
     @Test func gateAnswersInPreToolUseShape() {
         let output = MacAssistant.gateOutput(allow: false, reason: "no")
         let specific = output["hookSpecificOutput"] as? [String: String]

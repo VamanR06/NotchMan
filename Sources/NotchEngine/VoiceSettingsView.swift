@@ -27,9 +27,9 @@ struct VoiceSettingsSection: View {
                 Text("Hold \(shortcut) to talk")
                 Text("Tap it for the command bar as usual; hold it, speak, and let go. “Turn on dark mode”, “hey chat, add a card to Trello”, “start an agent to fix the tests”, “yes”.")
             }
-            TextField(text: $chatGPTTopics, prompt: Text("Trello")) {
+            TextField(text: $chatGPTTopics, prompt: Text("None")) {
                 Text("Send to ChatGPT when I mention")
-                Text("Services your ChatGPT has connectors for, separated by commas. Saying one sends the request to the ChatGPT tab, as “hey chat” does; Claude Code can't reach them.")
+                Text("Services only your ChatGPT is connected to, separated by commas. Saying one sends the request to the ChatGPT tab, as “hey chat” does. Connectors you add on claude.ai (Trello, Notion) are used by Do it directly.")
             }
             LabeledContent {
                 model

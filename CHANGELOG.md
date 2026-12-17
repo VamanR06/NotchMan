@@ -10,8 +10,8 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - **Talk to the notch.** Hold ⌥Space, speak, let go. A tap still opens the command bar. What you say is transcribed
   on this Mac by Parakeet (a one-time download of about 500 MB, from Settings → General → Voice) and then:
   - "hey chat, …" or "ChatGPT, …" sends it in the ChatGPT tab (in your default ChatGPT project, if you set one), so
-    your ChatGPT connectors like Trello work, and its reply is read out when it lands. A request that mentions
-    Trello (or another service listed in Settings → Voice) goes there too, without "hey chat".
+    your ChatGPT connectors work, and its reply is read out when it lands. A request that mentions a service listed
+    in Settings → Voice (one only ChatGPT is connected to) goes there too, without "hey chat".
   - "ask Claude …" answers in the bar; "start an agent to …" starts a Claude Code agent (still asks for Return).
   - "yes" / "no" answers the approval that's waiting. A bare "yes" never allows a risky command (deleting, pushing,
     installing, sudo); say "approve <project>" for those.
@@ -19,10 +19,11 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   Replies to what you said are spoken (first sentence or two) by Kokoro-82M on this Mac (a one-time download of
   about 425 MB; the system voice speaks until it's ready), with a voice you can pick in Settings.
 - **Do it** (command bar, and the default for voice): Claude Code acts on your Mac with `open`, AppleScript and your
-  Shortcuts. Opening things, running Shortcuts and read-only commands just run; anything else waits in the bar with
-  Allow, Always and Deny. It can't edit files, and it skips your skills and MCP connectors so it starts about a
-  second sooner. A request within five minutes of the last one continues it ("now
-  make it louder").
+  Shortcuts, and on your online services through the connectors you added on claude.ai (Trello, Notion, Google
+  Drive, …): "what's next on my Coachbot Trello?". Opening things, running Shortcuts, read-only commands and
+  connector reads (search, read, list) just run; anything else waits in the bar with Allow, Always and Deny. It
+  can't edit files, and it skips your skills and slash commands so it starts sooner. A request within five minutes
+  of the last one continues it ("now make it louder").
 
 ### Changed
 - **Ask in a ChatGPT / Claude chat** from the command bar starts in your default project for that site, if you set one.

@@ -47,10 +47,10 @@ final class MacAssistant {
         var arguments = ["-p", prompt.render(["app": frontmostApp.map { "The user is in \($0)." } ?? "", "request": request]),
                          "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                          "--model", model, "--max-turns", "12",
-                         // Only the tools it uses, and none of your skills, slash commands or MCP connectors: loading
-                         // those cost about a second per request (measured: 2.6 s → 1.7 s for a one-word reply).
+                         // Only the built-in tools it uses, and none of your skills or slash commands (they slow its
+                         // start). Your connectors (Trello, Notion, … from claude.ai) stay: that's how it reaches them.
                          "--tools", "Bash,Read,Glob,Grep,WebSearch,WebFetch",
-                         "--disable-slash-commands", "--strict-mcp-config", "--exclude-dynamic-system-prompt-sections",
+                         "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections",
                          "--allowedTools", "Read,Glob,Grep,WebSearch,WebFetch",
                          "--disallowedTools", "Edit,Write,MultiEdit,NotebookEdit",
                          "--settings", gateSettings(token: token, port: port)]
@@ -93,6 +93,20 @@ final class MacAssistant {
         }
     }
 
+    /// Connector tools that only look (Trello's `trelloReadBoard`, `trelloSearch`; Notion's `notion-fetch`,
+    /// `notion-search`, `notion-get-…`, `notion-list-…`, `notion-query-…`) run without asking; anything that writes,
+    /// moves or deletes asks.
+    static func connectorToolOnlyReads(_ tool: String) -> Bool {
+        guard tool.hasPrefix("mcp__"), let name = tool.components(separatedBy: "__").last?.lowercased() else { return false }
+        let action = name.replacingOccurrences(of: #"^(notion-calendar-|notion-|trello)"#, with: "",
+                                               options: .regularExpression)
+        let readVerbs = ["read", "search", "fetch", "get", "list", "query", "view"]
+        let writeWords = ["write", "create", "update", "delete", "move", "restore", "upload", "set", "cancel", "duplicate",
+                          "convert", "link", "resolve", "complete", "send", "add", "remove", "archive", "download"]
+        guard readVerbs.contains(where: { action.hasPrefix($0) }) else { return false }
+        return !writeWords.contains { action.contains($0) }
+    }
+
     /// What "Always" remembers: the exact command for Bash, the tool for MCP.
     static func alwaysKey(tool: String, summary: String) -> String {
         tool == "Bash" ? "Bash:" + summary : tool
@@ -119,9 +133,9 @@ final class MacAssistant {
         defaultText: """
             You're NotchMan's assistant, acting on the user's Mac for a request typed or spoken into the notch. Do it \
             with the Bash tool: prefer `open` (apps, files, URLs), `osascript` (AppleScript for apps and System \
-            Events, e.g. dark mode, volume, Music), and `shortcuts run` (the user's Shortcuts). You have no \
-            connections to online services; for those, open the site, or say they can ask ChatGPT ("hey chat"), which \
-            has their connectors. Commands may need the user's approval; if one is \
+            Events, e.g. dark mode, volume, Music), and `shortcuts run` (the user's Shortcuts). For the user's \
+            online services (Trello, Notion, Google Drive and others), use their MCP tools rather than the browser. \
+            Commands and changes may need the user's approval; if one is \
             denied, don't retry it another way. You can't edit files. If it's a question, just answer it.
             When done, reply in one or two short plain sentences saying what you did or found, no Markdown, no em \
             dashes. Spoken requests can be misheard, so read them charitably.
@@ -161,6 +175,7 @@ extension ChatApp {
         }
         let key = MacAssistant.alwaysKey(tool: request.toolName, summary: request.summary)
         if (request.toolName == "Bash" && MacAssistant.runsWithoutAsking(request.summary))
+            || MacAssistant.connectorToolOnlyReads(request.toolName)
             || MacAssistant.alwaysAllowed.contains(key) {
             return .json(MacAssistant.gateOutput(allow: true, reason: "Allowed by NotchMan."))
         }

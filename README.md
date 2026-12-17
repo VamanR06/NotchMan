@@ -147,16 +147,21 @@ when you let go, what you said is transcribed on this Mac and shown in the bar, 
 | You say | What happens |
 | --- | --- |
 | "hey chat, add call recruiter to my Trello To Do list" | Sent in the ChatGPT tab, in your default ChatGPT project if you set one, so your ChatGPT connectors (Trello and so on) can act. ChatGPT may ask you to confirm in the tab. Its reply is read out when it lands. |
-| "what's next on my coachbot Trello?" | Mentions a service ChatGPT is connected to (Settings → General → Voice → Send to ChatGPT when I mention; Trello by default), so it goes to ChatGPT the same way |
+| "what's next on my coachbot Trello?" | **Do it**, through your claude.ai Trello connector (see below) |
 | "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
 | "start an agent to fix the failing tests" | A Claude Code agent in your latest project; press Return to start it |
 | "yes", "go ahead", "no", "approve bus tracker" | Answers the approval that's waiting. A bare "yes" never allows a risky command; name the project instead. |
 | anything else: "turn on dark mode", "open my resume", "pause the music" | **Do it** |
 
 **Do it** runs Claude Code (`claude -p`, Sonnet by default) in your home folder with Bash, and can't edit files.
-It skips your skills, slash commands and MCP connectors, which saves about a second per request. Opening apps, files and links, running your Shortcuts, and read-only commands run straight away.
-Every other command (AppleScript, `defaults write`, …) waits in the bar with **Allow**, **Always** (remembered for
-that exact command) and **Deny**, or say "yes" / "no". A request within five minutes of the last one continues the
+It reaches your online services through the connectors you've added to Claude on claude.ai (Settings →
+Connectors there): Trello, Notion, Google Drive and so on show up in Claude Code automatically (`claude mcp list`).
+It skips your skills and slash commands so it starts sooner. Opening apps, files and links, running your
+Shortcuts, read-only commands, and connector tools that only read (search, read, list, fetch) run straight away.
+Every other command (AppleScript, `defaults write`, …) and every connector change (a new Trello card, a Notion
+edit) waits in the bar with **Allow**, **Always** (remembered for that exact command, or that connector tool) and
+**Deny**, or say "yes" / "no". For a service only your ChatGPT is connected to, say "hey chat", or list it in
+Settings → General → Voice → Send to ChatGPT when I mention. A request within five minutes of the last one continues the
 same conversation. The prompt it reads is in Settings → Prompts.
 
 **Speech stays on your Mac.** Transcription is Parakeet TDT 0.6b v3 on the Neural Engine, through

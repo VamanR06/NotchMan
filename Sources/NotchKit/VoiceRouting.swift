@@ -33,10 +33,11 @@ public enum VoiceRouting {
     static let noWords: Set<String> = ["no", "nope", "nah", "deny", "deny it", "don't", "dont", "do not", "cancel",
                                        "stop", "reject", "no thanks"]
 
-    /// Settings → General → Voice: services your ChatGPT is connected to (its connectors). A request that mentions
-    /// one goes to ChatGPT without saying "hey chat" first.
+    /// Settings → General → Voice: services only your ChatGPT is connected to. A request that mentions one goes to
+    /// ChatGPT without saying "hey chat" first. Empty by default: Do it reaches the connectors you add on claude.ai
+    /// (Trello, Notion, …) itself.
     public static let chatGPTTopicsKey = "voice.chatGPTTopics"
-    public static let defaultChatGPTTopics = ["Trello"]
+    public static let defaultChatGPTTopics: [String] = []
 
     public static var chatGPTTopics: [String] {
         get {
