@@ -1,0 +1,179 @@
+import Foundation
+import NotchKit
+
+/// "Do it": Claude Code acting on your Mac for a request from the command bar or your voice. It runs `claude -p` in
+/// your home folder with Bash (for `open`, `osascript`, `shortcuts`) and your MCP tools, but every command that isn't
+/// plainly harmless goes through a PreToolUse hook to NotchMan first, and waits for Allow, Always or Deny in the bar.
+/// It can't edit files. A request within a few minutes of the last one continues the same conversation, so "now
+/// make it louder" works.
+@MainActor
+final class MacAssistant {
+    /// The conversation follow-ups continue, and when it was last used.
+    private(set) var sessionID: String?
+    private var lastUsed: Date?
+    /// Requests it asked about that are waiting in the bar.
+    var waitingIDs: Set<String> = []
+
+    static let gatePath = "/assistant-gate"
+    static let followUpWindow: TimeInterval = 5 * 60
+    static let modelKey = "assistant.model"
+    static let alwaysKey = "assistant.alwaysAllowed"
+
+    /// The conversation to continue, or a new one; (id, resumes).
+    func session(now: Date = Date()) -> (id: String, resumes: Bool) {
+        if let sessionID, let lastUsed, now.timeIntervalSince(lastUsed) < Self.followUpWindow {
+            self.lastUsed = now
+            return (sessionID, true)
+        }
+        let id = UUID().uuidString.lowercased()
+        sessionID = id
+        lastUsed = now
+        return (id, false)
+    }
+
+    func forget() {
+        sessionID = nil
+        lastUsed = nil
+    }
+
+    static var model: String {
+        UserDefaults.standard.string(forKey: modelKey) ?? "sonnet"
+    }
+
+    // MARK: Arguments
+
+    static func arguments(request: String, frontmostApp: String?, session: (id: String, resumes: Bool), model: String,
+                          token: String, port: UInt16 = HookServer.port) -> [String] {
+        var arguments = ["-p", prompt.render(["app": frontmostApp.map { "The user is in \($0)." } ?? "", "request": request]),
+                         "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                         "--model", model, "--max-turns", "12",
+                         "--allowedTools", "Read,Glob,Grep,WebSearch,WebFetch",
+                         "--disallowedTools", "Edit,Write,MultiEdit,NotebookEdit",
+                         "--settings", gateSettings(token: token, port: port)]
+        arguments += session.resumes ? ["--resume", session.id] : ["--session-id", session.id]
+        return arguments
+    }
+
+    /// `--settings` JSON: a PreToolUse HTTP hook on Bash and MCP tools, answered by `ChatApp.handleAssistantGate`.
+    static func gateSettings(token: String, port: UInt16) -> String {
+        let settings: [String: Any] = ["hooks": ["PreToolUse": [[
+            "matcher": "Bash|mcp__.*",
+            "hooks": [["type": "http", "url": "http://127.0.0.1:\(port)\(gatePath)", "timeout": 600,
+                       "headers": ["Authorization": "Bearer \(token)"]]],
+        ]]]]
+        let data = (try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: The gate
+
+    /// Commands that run without asking: opening things, running your Shortcuts, and looking around read-only.
+    /// One simple command only; anything chained, piped, redirected or substituted asks.
+    static func runsWithoutAsking(_ command: String) -> Bool {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("\n"),
+              trimmed.range(of: #"[;&|<>`]|\$\("#, options: .regularExpression) == nil else { return false }
+        let words = trimmed.split(separator: " ").map(String.init)
+        guard let program = words.first.map({ ($0 as NSString).lastPathComponent }) else { return false }
+        switch program {
+        case "open", "ls", "pwd", "date", "cal", "which", "mdfind", "sw_vers", "uptime", "whoami":
+            return true
+        case "shortcuts":
+            return words.count >= 2 && ["list", "run", "view"].contains(words[1])
+        case "defaults":
+            return words.count >= 2 && words[1] == "read"
+        case "pmset":
+            return words.count >= 2 && words[1] == "-g"
+        default:
+            return false
+        }
+    }
+
+    /// What "Always" remembers: the exact command for Bash, the tool for MCP.
+    static func alwaysKey(tool: String, summary: String) -> String {
+        tool == "Bash" ? "Bash:" + summary : tool
+    }
+
+    static var alwaysAllowed: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: alwaysKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: alwaysKey) }
+    }
+
+    /// The hook's answer.
+    nonisolated static func gateOutput(allow: Bool, reason: String) -> [String: Any] {
+        ["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": allow ? "allow" : "deny",
+                                "permissionDecisionReason": reason]]
+    }
+
+    // MARK: Prompt
+
+    static let prompt = EditablePrompt(
+        id: "chat.macAssistant", group: "Command bar", title: "Doing it on your Mac",
+        detail: "When you ask NotchMan to do something (Do it, or speaking to the notch), this is what Claude reads.",
+        placeholders: [.init("request", "what you asked"),
+                       .init("app", "\"The user is in Safari.\" (empty when unknown)", required: false)],
+        defaultText: """
+            You're NotchMan's assistant, acting on the user's Mac for a request typed or spoken into the notch. Do it \
+            with the Bash tool: prefer `open` (apps, files, URLs), `osascript` (AppleScript for apps and System \
+            Events, e.g. dark mode, volume, Music), and `shortcuts run` (the user's Shortcuts). Use the user's MCP \
+            tools when the request is about one of those services. Commands may need the user's approval; if one is \
+            denied, don't retry it another way. You can't edit files. If it's a question, just answer it.
+            When done, reply in one or two short plain sentences saying what you did or found, no Markdown, no em \
+            dashes. Spoken requests can be misheard, so read them charitably.
+            {app}
+
+            Request: {request}
+            """)
+}
+
+extension ChatApp {
+    /// Runs "Do it" for `request`, passing Claude's reply to `progress` as it streams in. Cancelling stops it.
+    func doIt(_ request: String, progress: @escaping @MainActor (String) -> Void) async throws -> String {
+        guard let path = await agentMonitor.claudePath() else { throw Shell.ShellError.failed("Claude Code (claude) wasn't found.") }
+        let front = IntentContext.current().frontmostApp
+        let session = macAssistant.session()
+        let arguments = MacAssistant.arguments(request: request, frontmostApp: front, session: session,
+                                               model: MacAssistant.model, token: HookServer.shared.token)
+        defer { clearAssistantWaits() }
+        do {
+            let answer = try await ClaudeProcess.stream(path, arguments, timeout: 600) { text in
+                Task { @MainActor in progress(text) }
+            }
+            let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Done." : trimmed
+        } catch {
+            // A conversation that failed to resume (expired, deleted) starts fresh next time.
+            if session.resumes { macAssistant.forget() }
+            throw error
+        }
+    }
+
+    /// The PreToolUse hook for "Do it": harmless commands and ones you said Always to pass; the rest wait in the bar.
+    func handleAssistantGate(_ body: Data) async -> HookServer.Response {
+        guard let request = ApprovalRequest.decode(body) else { return .empty }
+        guard request.sessionID == macAssistant.sessionID else {
+            return .json(MacAssistant.gateOutput(allow: false, reason: "Not a NotchMan request."))
+        }
+        let key = MacAssistant.alwaysKey(tool: request.toolName, summary: request.summary)
+        if (request.toolName == "Bash" && MacAssistant.runsWithoutAsking(request.summary))
+            || MacAssistant.alwaysAllowed.contains(key) {
+            return .json(MacAssistant.gateOutput(allow: true, reason: "Allowed by NotchMan."))
+        }
+        var asked = request
+        let label = request.toolName == "Bash" ? "“\(request.summary.prefix(40))\(request.summary.count > 40 ? "…" : "")”"
+                                               : ApprovalRequest.action(for: request.toolName).lowercased()
+        asked.always = AlwaysAllow(label: "Always allow \(label)", update: "{}")
+        macAssistant.waitingIDs.insert(asked.id)
+        let decision = await waitForDecision(on: asked, notify: false, wait: 300)
+        macAssistant.waitingIDs.remove(asked.id)
+        if decision == .always { MacAssistant.alwaysAllowed.insert(key) }
+        let allowed = decision == .allow || decision == .always
+        return .json(MacAssistant.gateOutput(allow: allowed, reason: allowed ? "Allowed in NotchMan." : "The user denied this."))
+    }
+
+    /// The run ended (or was stopped): nothing it asked about is waiting any more.
+    private func clearAssistantWaits() {
+        for id in macAssistant.waitingIDs { resolveApproval(id, .deny) }
+        macAssistant.waitingIDs.removeAll()
+    }
+}

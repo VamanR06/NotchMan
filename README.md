@@ -22,7 +22,7 @@ grid of every app with its ⌘-number. The app you're in always keeps a place in
 - [Requirements](#requirements)
 - [Install](#install)
 - [First run and permissions](#first-run-and-permissions)
-- Using NotchMan: [Keyboard](#keyboard) · [System HUDs](#system-huds) · [Today](#today) ·
+- Using NotchMan: [Keyboard](#keyboard) · [Talking to the notch](#talking-to-the-notch) · [System HUDs](#system-huds) · [Today](#today) ·
   [Calendar](#calendar-setup-free) · [Tasks](#tasks-notion) · [Jobs](#jobs-jobmanager) ·
   [Agents & Chat](#agents-claude-code--chatgpt--claude--muse) · [Shelf](#shelf) · [Now Playing](#now-playing) ·
   [Clock](#clock)
@@ -44,7 +44,7 @@ grid of every app with its ⌘-number. The app you're in always keeps a place in
 | **Now Playing** | Spotify controls and playlist browsing |
 | **Clock** | World clocks, timers and a stopwatch |
 
-Also: a global hotkey (**⌥Space**) with full keyboard control, volume/brightness/battery/headphone HUDs in the
+Also: a global hotkey (**⌥Space**) with full keyboard control, hold it to [talk to the notch](#talking-to-the-notch), volume/brightness/battery/headphone HUDs in the
 notch, a notch on every display, and an SDK (`NotchKit`) for writing your own notch apps.
 
 ## Requirements
@@ -105,6 +105,7 @@ feature needs them:
 | **Automation** (Apple Events) | Controlling Spotify; reading your browser's current page to add a job or Autofill a form |
 | **Notifications** | Meeting, agent, timer, chat-reply and download alerts |
 | **Bluetooth** | Showing a HUD when headphones connect |
+| **Microphone** | Hearing you while you hold ⌥Space to talk |
 
 ## Keyboard
 
@@ -126,6 +127,9 @@ chat** sends it in that chat's tab, and **Start a Claude Code agent** runs it as
 project that asks before every edit and command (approvals come to the notch; asks for a second Return). Esc
 clears the field, then closes the bar: the notch closes too if ⌥Space opened it, else you're back in the app.
 
+**Do it.** The first row for anything typed hands it to Claude Code to do on your Mac (see
+[Talking to the notch](#talking-to-the-notch)); its reply shows in the bar.
+
 **Opens to what's relevant.** Hovering opens the app that fits the moment instead of the last one: a meeting about
 to start, an approval waiting, the job page your browser is on. With [Jev](#intelligence-jev) connected it weighs
 every app's state with the app you're in and the time of day; without it, only urgent things switch it. Once you've
@@ -134,6 +138,31 @@ picked an app yourself it stays put (Settings → General → Open to what's rel
 Hovering opens the notch ready to type in, while the app you were in stays active. Once you type something in the
 notch it stays open until Esc, the hotkey or a click outside; if you move away without typing, it closes and the
 keyboard goes back to the app you were in.
+
+## Talking to the notch
+
+**Hold ⌥Space, speak, let go.** (A tap still opens the command bar.) The bar opens listening, with a level meter;
+when you let go, what you said is transcribed on this Mac and shown in the bar, then:
+
+| You say | What happens |
+| --- | --- |
+| "hey chat, add call recruiter to my Trello To Do list" | Sent in the ChatGPT tab, in your default ChatGPT project if you set one, so your ChatGPT connectors (Trello and so on) can act. ChatGPT may ask you to confirm in the tab. Its reply is read out when it lands. |
+| "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
+| "start an agent to fix the failing tests" | A Claude Code agent in your latest project; press Return to start it |
+| "yes", "go ahead", "no", "approve bus tracker" | Answers the approval that's waiting. A bare "yes" never allows a risky command; name the project instead. |
+| anything else: "turn on dark mode", "open my resume", "pause the music" | **Do it** |
+
+**Do it** runs Claude Code (`claude -p`, Sonnet by default) in your home folder with Bash and your MCP tools, and
+can't edit files. Opening apps, files and links, running your Shortcuts, and read-only commands run straight away.
+Every other command (AppleScript, `defaults write`, …) waits in the bar with **Allow**, **Always** (remembered for
+that exact command) and **Deny**, or say "yes" / "no". A request within five minutes of the last one continues the
+same conversation. The prompt it reads is in Settings → Prompts.
+
+**Speech stays on your Mac.** Transcription is Parakeet TDT 0.6b v3 on the Neural Engine, through
+[FluidAudio](https://github.com/FluidInference/FluidAudio); the model downloads once (about 500 MB) from Settings →
+General → Voice, or the first time you hold the key. Misheard project and app names are snapped to the ones
+NotchMan knows ("bus trucker" → bus-tracker). Replies to what you said are spoken with the system voices (first
+sentence or two; pick a voice or turn it off in Settings). Esc stops listening or speaking.
 
 ## System HUDs
 
@@ -479,6 +508,9 @@ NotchMan runs entirely on your Mac and has no server of its own.
 - **Claude Code integration is local.** Sessions are read from `claude agents --json`. The optional approval hook
   is an HTTP hook to `127.0.0.1` carrying a secret token, and `~/.claude/settings.json` is backed up before it's
   changed.
+- **Voice is on-device.** The microphone is on only while you hold ⌥Space; audio is transcribed on this Mac and
+  never saved or sent. What happens with the text is up to the route you pick (Do it and Ask Claude go through your
+  own Claude Code; "hey chat" goes to ChatGPT).
 - **Jev is opt-in and redacted.** Nothing goes to TypeSafe until you add an API key (see below).
 - **Logs** go to the unified log under the `com.notchman` subsystem (filter for it in Console.app).
 
@@ -525,6 +557,7 @@ Open `Package.swift` in Xcode to edit and debug. The only dependency is
 | --- | --- |
 | `Sources/NotchKit` | SDK every notch app imports: `NotchApp`, `NotchActivity`, `NotchContext`, `Keychain` |
 | `Sources/NotchEngine` | Host: notch window, geometry, hover, dock, settings window, hotkey, HUDs |
+| `Sources/Voice` | Microphone capture, on-device transcription (FluidAudio), spoken replies |
 | `Sources/Apps/*` | Notch apps (Today, Calendar, Tasks, Jobs, Chat/Agents, Now Playing, Shelf, Clock) |
 | `Sources/NotchMan` | App shell; `AppRegistry.swift` lists the enabled apps in dock order |
 | `Support/Info.plist` | App bundle metadata, including the version |
