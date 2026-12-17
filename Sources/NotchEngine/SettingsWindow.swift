@@ -145,6 +145,7 @@ private struct GeneralSettingsView: View {
                 Text("Open after hovering for")
                 Text("Longer means brushing the top of the screen won't open the notch.")
             }
+            VoiceSettingsSection()
             Section {
                 Toggle("Volume", isOn: $hudVolume)
                 Toggle("Brightness", isOn: $hudBrightness)

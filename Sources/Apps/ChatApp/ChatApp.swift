@@ -186,6 +186,8 @@ public final class ChatApp: NotchApp {
     @ObservationIgnored private var pendingPrompts: [ChatService: String] = [:]
     /// Prompts to send, not just type in, once the chat page is ready.
     @ObservationIgnored private var pendingSubmits: Set<ChatService> = []
+    /// Chats sent by voice whose reply is read out when it lands.
+    @ObservationIgnored private var speakReplies: Set<ChatService> = []
 
     /// Desktop Safari's user agent: Google sign-in refuses embedded browsers that don't look like one.
     private static let userAgent =
@@ -353,6 +355,11 @@ public final class ChatApp: NotchApp {
         NSPasteboard.general.setString(text, forType: .string)
         pendingPrompts[target] = text
         if message.payload["submit"] == "1" { pendingSubmits.insert(target) } else { pendingSubmits.remove(target) }
+        if message.payload["submit"] == "1", NotchSpeech.shared.speakNextChatReply {
+            speakReplies.insert(target)
+        } else {
+            speakReplies.remove(target)
+        }
         // A page on the service's own site (e.g. a ChatGPT project) starts the chat there; else a new chat.
         let start = target.page(message.payload["url"]) ?? target.home
         let isNew = webViews[target] == nil
@@ -456,6 +463,7 @@ public final class ChatApp: NotchApp {
             return
         }
         guard let started = busySince.removeValue(forKey: service), !state.aborted else { return }
+        if !state.left, speakReplies.remove(service) != nil { speakLatestReply(service) }
         let url = conversationURL(service, path: state.path)
         if state.left {
             // Still writing in the chat you left. If its stream is still open here, its end comes as `elsewhere`.
@@ -474,6 +482,20 @@ public final class ChatApp: NotchApp {
         }
         guard Date().timeIntervalSince(started) >= Self.notableReplyDuration, !isLooking(at: service) else { return }
         notifyReplied(service, url: url, pageTitle: state.title)
+    }
+
+    /// Reads the newest reply on the page out loud (a chat you sent by voice).
+    private func speakLatestReply(_ service: ChatService) {
+        guard let view = webViews[service] else { return }
+        Task { [weak self] in
+            let text = try? await view.callAsyncJavaScript(ChatService.latestReplyScript, arguments: [:], in: nil,
+                                                           contentWorld: .defaultClient) as? String
+            guard let text, !text.isEmpty else {
+                self?.context?.logger.notice("No reply text to read out on \(service.rawValue, privacy: .public)")
+                return
+            }
+            NotchSpeech.shared.say(reply: text)
+        }
     }
 
     private func notifyReplied(_ service: ChatService, url: URL?, pageTitle: String) {

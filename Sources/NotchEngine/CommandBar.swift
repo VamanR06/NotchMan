@@ -181,7 +181,9 @@ final class CommandBarModel {
             guard let row else { return }
             selection = rows.firstIndex { $0.id == row.id } ?? 0
             speaksAnswer = true
+            NotchSpeech.shared.speakNextChatReply = true
             run(row)
+            NotchSpeech.shared.speakNextChatReply = false
             // A row that needs a second Return waits for it; others that don't answer in the bar are done.
             if confirming == nil, answer == nil { speaksAnswer = false }
         }
@@ -298,7 +300,7 @@ struct CommandBarView: View {
                                     bar.run(row)
                                 }
                         }
-                        if bar.rows.isEmpty { hints }
+                        if bar.rows.isEmpty && bar.voice == .idle { hints }
                     }
                 }
                 .onChange(of: bar.selection) { _, index in
@@ -358,7 +360,8 @@ private struct AnswerView: View {
                     } else if answer.isLoading {
                         HStack(spacing: 6) {
                             NotchSpinner(size: 11, lineWidth: 1.6)
-                            Text(answer.text?.isEmpty == false ? "Still going… (Esc stops)" : "Thinking… (Esc stops)")
+                            Text(!PendingDecisions.shared.forCommandBar.isEmpty ? "Waiting for you · or hold the shortcut and say “yes” or “no”"
+                                 : answer.text?.isEmpty == false ? "Still going… (Esc stops)" : "Thinking… (Esc stops)")
                                 .foregroundStyle(.white.opacity(0.5))
                         }
                     }

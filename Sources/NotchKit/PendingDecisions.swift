@@ -54,6 +54,8 @@ public final class NotchSpeech {
     public static let shared = NotchSpeech()
     /// Says `text` (already shortened); nil when spoken replies are off.
     public var speak: ((String) -> Void)?
+    /// The next chat sent in a ChatGPT or Claude tab came from your voice: read its reply out when it lands.
+    public var speakNextChatReply = false
     public init() {}
 
     /// Speaks the first sentences of `reply`, if spoken replies are on.

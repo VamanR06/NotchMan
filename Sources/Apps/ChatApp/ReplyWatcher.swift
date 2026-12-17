@@ -242,3 +242,15 @@ final class ReplyMessageProxy: NSObject, WKScriptMessageHandler {
         MainActor.assumeIsolated { onEvent(event) }
     }
 }
+
+extension ChatService {
+    /// The newest assistant reply's text on a ChatGPT or Claude chat page (for reading it out), or "".
+    static let latestReplyScript = """
+    const selectors = ['[data-message-author-role="assistant"]', '.font-claude-response', '.font-claude-message'];
+    for (const selector of selectors) {
+      const found = document.querySelectorAll(selector);
+      if (found.length) return (found[found.length - 1].innerText || '').trim();
+    }
+    return '';
+    """
+}

@@ -1,0 +1,85 @@
+import AppKit
+import SwiftUI
+import Voice
+
+/// Settings → General → Voice: hold to talk, the speech model, spoken replies, and the model "Do it" uses.
+struct VoiceSettingsSection: View {
+    @AppStorage(VoiceSettings.enabledKey) private var holdToTalk = true
+    @AppStorage(Speaker.enabledKey) private var speakReplies = true
+    @AppStorage(Speaker.voiceKey) private var speechVoice = ""
+    /// `MacAssistant.modelKey` in the Agents app.
+    @AppStorage("assistant.model") private var doItModel = "sonnet"
+    @AppStorage(HotKey.defaultsKey) private var hotKey = HotKey.Preset.optionSpace.rawValue
+    @State private var error: String?
+    private let transcriber = Transcriber.shared
+    private let voices = Speaker.voices()
+
+    private var shortcut: String { HotKey.Preset(rawValue: hotKey)?.title ?? "the shortcut" }
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $holdToTalk) {
+                Text("Hold \(shortcut) to talk")
+                Text("Tap it for the command bar as usual; hold it, speak, and let go. “Turn on dark mode”, “hey chat, add a card to Trello”, “start an agent to fix the tests”, “yes”.")
+            }
+            LabeledContent {
+                model
+            } label: {
+                Text("Speech model")
+                Text("Parakeet, on this Mac. Nothing you say leaves it.")
+            }
+            Toggle(isOn: $speakReplies) {
+                Text("Speak replies")
+                Text("Says the first sentence or two of the answer to something you said.")
+            }
+            if speakReplies {
+                Picker("Voice", selection: $speechVoice) {
+                    Text("Best installed").tag("")
+                    ForEach(voices, id: \.id) { voice in Text(voice.name).tag(voice.id) }
+                }
+                .onChange(of: speechVoice) { _, _ in Speaker.shared.speak("This is how replies will sound.") }
+            }
+            Picker(selection: $doItModel) {
+                Text("Sonnet").tag("sonnet")
+                Text("Haiku (faster)").tag("haiku")
+                Text("Opus").tag("opus")
+            } label: {
+                Text("“Do it” uses")
+                Text("Claude Code acting on your Mac. It asks in the notch before any command that changes something.")
+            }
+            if let error { Text(error).foregroundStyle(.red).font(.caption) }
+        } header: {
+            Text("Voice")
+        }
+    }
+
+    @ViewBuilder private var model: some View {
+        switch transcriber.phase {
+        case .downloading(let fraction):
+            ProgressView(value: fraction).frame(width: 140)
+        case .loading:
+            HStack { ProgressView().controlSize(.small); Text("Getting ready…") }
+        case .failed(let message):
+            HStack {
+                Text(message).foregroundStyle(.red).lineLimit(1).frame(maxWidth: 200)
+                Button("Try again") { download() }
+            }
+        case .ready, .notDownloaded:
+            if transcriber.isAvailable {
+                HStack {
+                    Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Button("Remove") {
+                        do { try transcriber.remove() } catch { self.error = error.localizedDescription }
+                    }
+                }
+            } else {
+                Button("Download (about 500 MB)") { download() }
+            }
+        }
+    }
+
+    private func download() {
+        error = nil
+        Task { try? await transcriber.prepare() }
+    }
+}

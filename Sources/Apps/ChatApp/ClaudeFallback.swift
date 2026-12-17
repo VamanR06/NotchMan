@@ -103,12 +103,15 @@ extension ChatApp {
                 return try await self.askChatGPT(text, progress: progress)
             }),
             CommandItem(id: "chat.chatgpt", title: "Ask in a ChatGPT chat: “\(text)”", subtitle: "Sends it in the ChatGPT tab",
-                        symbol: "bubble.left", kind: "Chat", revealsApp: id) {
-                AskAI.shared.send(text, service: ChatService.chatgpt.rawValue, submit: true)
+                        symbol: "bubble.left", kind: "Chat", revealsApp: id) { [weak self] in
+                // In your default ChatGPT project, if you set one (its connectors can be turned on there).
+                AskAI.shared.send(text, service: ChatService.chatgpt.rawValue,
+                                  url: self?.defaultProjects[.chatgpt], submit: true)
             },
             CommandItem(id: "chat.claude", title: "Ask in a Claude chat: “\(text)”", subtitle: "Sends it in the Claude tab",
-                        symbol: "bubble.left", kind: "Chat", revealsApp: id) {
-                AskAI.shared.send(text, service: ChatService.claude.rawValue, submit: true)
+                        symbol: "bubble.left", kind: "Chat", revealsApp: id) { [weak self] in
+                AskAI.shared.send(text, service: ChatService.claude.rawValue,
+                                  url: self?.defaultProjects[.claude], submit: true)
             },
             CommandItem(id: "claude.agent", title: "Start a Claude Code agent: “\(text)”",
                         subtitle: "In \(project) · asks before every edit and command", symbol: "terminal", kind: "Claude",
