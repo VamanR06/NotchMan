@@ -78,6 +78,12 @@ public final class NotchEngine {
         MainThreadWatchdog.shared.start()
         huds = SystemHUDs { [weak self] transient in self?.showTransient(transient) }
         huds?.start()
+        // Load the voice models now so the first time you hold ⌥Space doesn't wait for them.
+        if VoiceSettings.isEnabled {
+            Task {
+                if Transcriber.isDownloaded { try? await Transcriber.shared.prepare() }
+            }
+        }
         huds?.waitForAccessibility()
         NotchFocus.startWatchingPopups { $0 is NotchPanel }
 

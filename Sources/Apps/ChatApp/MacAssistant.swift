@@ -47,6 +47,10 @@ final class MacAssistant {
         var arguments = ["-p", prompt.render(["app": frontmostApp.map { "The user is in \($0)." } ?? "", "request": request]),
                          "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                          "--model", model, "--max-turns", "12",
+                         // Only the tools it uses, and none of your skills, slash commands or MCP connectors: loading
+                         // those cost about a second per request (measured: 2.6 s → 1.7 s for a one-word reply).
+                         "--tools", "Bash,Read,Glob,Grep,WebSearch,WebFetch",
+                         "--disable-slash-commands", "--strict-mcp-config", "--exclude-dynamic-system-prompt-sections",
                          "--allowedTools", "Read,Glob,Grep,WebSearch,WebFetch",
                          "--disallowedTools", "Edit,Write,MultiEdit,NotebookEdit",
                          "--settings", gateSettings(token: token, port: port)]
@@ -115,8 +119,9 @@ final class MacAssistant {
         defaultText: """
             You're NotchMan's assistant, acting on the user's Mac for a request typed or spoken into the notch. Do it \
             with the Bash tool: prefer `open` (apps, files, URLs), `osascript` (AppleScript for apps and System \
-            Events, e.g. dark mode, volume, Music), and `shortcuts run` (the user's Shortcuts). Use the user's MCP \
-            tools when the request is about one of those services. Commands may need the user's approval; if one is \
+            Events, e.g. dark mode, volume, Music), and `shortcuts run` (the user's Shortcuts). You have no \
+            connections to online services; for those, open the site, or say they can ask ChatGPT ("hey chat"), which \
+            has their connectors. Commands may need the user's approval; if one is \
             denied, don't retry it another way. You can't edit files. If it's a question, just answer it.
             When done, reply in one or two short plain sentences saying what you did or found, no Markdown, no em \
             dashes. Spoken requests can be misheard, so read them charitably.
