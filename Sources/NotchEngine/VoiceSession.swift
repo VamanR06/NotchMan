@@ -1,0 +1,189 @@
+import Foundation
+import NotchKit
+import SwiftUI
+import os
+
+/// One spoken request, from listening to its result. Routing is fastest-first:
+/// 1. rules: answers to what's waiting, "open/quit <app>", "hey chat …", "ask Claude …", "start an agent …";
+/// 2. Jev (when connected), given at most `jevBudget` to map it onto one of NotchMan's own actions;
+/// 3. Do it (Claude Code).
+/// Quick results show as a small badge beside the closed notch; anything with an answer opens a minimal panel.
+@MainActor @Observable
+final class VoiceSession {
+    enum Phase: Equatable {
+        case idle
+        case listening
+        case transcribing
+        /// The voice model isn't on this Mac yet.
+        case needsModel
+        case working
+        case answered
+        case failed(String)
+    }
+
+    /// How a result is shown.
+    enum Presentation {
+        /// A badge beside the closed notch.
+        case badge(NotchTransient)
+        /// The voice panel in the open notch.
+        case panel
+        /// That notch app, open.
+        case reveal(String)
+    }
+
+    private(set) var phase: Phase = .idle
+    /// What you said.
+    private(set) var heard = ""
+    /// The reply (streamed) or the result.
+    private(set) var reply = ""
+    /// An action Jev read that changes something: waits for Do it / Cancel in the panel.
+    private(set) var proposal: (summary: String, run: () -> Void)?
+    /// The reply is read out when it's done.
+    private(set) var speaks = true
+
+    @ObservationIgnored var commands: (String) -> NotchCommands = { _ in .none }
+    @ObservationIgnored var pending: () -> [PendingDecision] = { PendingDecisions.shared.items }
+    @ObservationIgnored var findApp: (String) -> InstalledApps.App? = { InstalledApps.shared.find($0) }
+    @ObservationIgnored var openApp: (InstalledApps.App) -> Void = { app in Task { await InstalledApps.shared.open(app) } }
+    @ObservationIgnored var quitApp: (InstalledApps.App) -> Bool = { InstalledApps.shared.quit($0) }
+    /// Jev's reading of `text` among `actions`, or nil (not connected, unsure, too slow).
+    @ObservationIgnored var jev: @MainActor (String, [CommandAction]) async -> (CommandInterpretation, CommandAction)? = VoiceSession.askJev
+    @ObservationIgnored var present: (Presentation) -> Void = { _ in }
+    @ObservationIgnored var speak: (String) -> Void = { NotchSpeech.shared.say(reply: $0) }
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private let log = Logger(subsystem: "com.notchman", category: "voice")
+
+    static let jevBudget: TimeInterval = 0.6
+
+    func startListening() {
+        cancel()
+        heard = ""
+        reply = ""
+        phase = .listening
+    }
+
+    func transcribing() { phase = .transcribing }
+    func needsModel() { phase = .needsModel }
+    func fail(_ message: String) { phase = .failed(message) }
+
+    /// Stops whatever it's doing (the notch closed, Esc).
+    func cancel() {
+        task?.cancel()
+        task = nil
+        proposal = nil
+        phase = .idle
+    }
+
+    /// What you said, transcribed: run it.
+    func handle(_ text: String) {
+        heard = text
+        reply = ""
+        proposal = nil
+        let pending = pending()
+        switch VoiceRouting.route(text, pending: pending) {
+        case .message(let message):
+            badge("mic.slash", message, duration: 2.5)
+        case .decide(let id, let answer):
+            pending.first { $0.id == id }?.resolve(answer == .allow ? .allow : .deny)
+            badge(answer == .allow ? "checkmark" : "xmark", answer == .allow ? "Allowed" : "Denied",
+                  tint: answer == .allow ? .green : .orange)
+        case .app(let name, let open, let full):
+            if let app = findApp(name) {
+                if open {
+                    openApp(app)
+                    badge("arrow.up.forward.app.fill", app.name)
+                } else {
+                    badge("xmark.app.fill", quitApp(app) ? "Quit \(app.name)" : "\(app.name) isn't open")
+                }
+            } else {
+                runViaJevOrDoIt(full)
+            }
+        case .row(let id, let request):
+            if id == VoiceRouting.doItRow { runViaJevOrDoIt(request) } else { run(rowID: id, request) }
+        }
+    }
+
+    /// Jev first, if it's quick and sure; else Do it.
+    private func runViaJevOrDoIt(_ text: String) {
+        let actions = commands(text).actions
+        guard JevSettings.isAvailable, !actions.isEmpty else { return run(rowID: VoiceRouting.doItRow, text) }
+        phase = .working
+        task = Task { [weak self] in
+            guard let self else { return }
+            let reading = await self.jev(text, actions)
+            guard !Task.isCancelled else { return }
+            guard let (interpretation, action) = reading else { return self.run(rowID: VoiceRouting.doItRow, text) }
+            let summary = action.summary(interpretation.choices)
+            self.log.notice("Jev read \(action.id, privacy: .public) (\(interpretation.confidence, privacy: .public))")
+            if action.risk == .safe {
+                action.perform(interpretation.choices)
+                self.phase = .idle
+                if let app = action.revealsApp { self.present(.reveal(app)) } else { self.badge(action.symbol, summary) }
+            } else {
+                // It changes something: show what it understood, and wait for you.
+                self.proposal = (summary, { action.perform(interpretation.choices) })
+                self.phase = .answered
+                self.present(.panel)
+            }
+        }
+    }
+
+    /// A short result shown in the open panel (instead of a badge beside the closed notch).
+    func show(result: String) {
+        reply = result
+        phase = .answered
+    }
+
+    func confirmProposal() {
+        proposal?.run()
+        let summary = proposal?.summary ?? ""
+        proposal = nil
+        reply = "Done: " + summary
+    }
+
+    /// A row the apps offer for `text` (Do it, Ask Claude, a ChatGPT chat, an agent).
+    private func run(rowID: String, _ text: String) {
+        let offered = commands(text)
+        guard let item = (offered.fallbacks + offered.items).first(where: { $0.id == rowID }) else {
+            return badge("questionmark", "Nothing can do that")
+        }
+        if let produce = item.answer {
+            phase = .working
+            present(.panel)
+            task = Task { [weak self] in
+                do {
+                    let text = try await produce { partial in self?.reply = partial }
+                    guard !Task.isCancelled, let self else { return }
+                    self.reply = text
+                    self.phase = .answered
+                    if self.speaks { self.speak(text) }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self?.phase = .failed(error.localizedDescription)
+                }
+            }
+            return
+        }
+        // Sent somewhere else (a ChatGPT chat, a new agent): its reply is read out there when it lands.
+        NotchSpeech.shared.speakNextChatReply = true
+        item.run()
+        NotchSpeech.shared.speakNextChatReply = false
+        phase = .idle
+        if let app = item.revealsApp { present(.reveal(app)) } else { badge(item.symbol, item.title) }
+    }
+
+    private func badge(_ symbol: String, _ text: String, tint: Color = .white, duration: TimeInterval = 1.6) {
+        phase = .idle
+        present(.badge(NotchTransient(id: "voice", systemImage: symbol, text: text, tint: tint, duration: duration)))
+    }
+
+    /// Jev picks among the actions, within the budget; only a confident reading counts.
+    static func askJev(_ text: String, _ actions: [CommandAction]) async -> (CommandInterpretation, CommandAction)? {
+        let request = CommandRouting.request(query: text, actions: actions, context: .current(), redactor: Jev.redactor())
+        guard let answers = try? await Jev.ask(state: request.state, questions: request.questions, timeout: jevBudget),
+              let reading = CommandRouting.interpret(answers, actions: actions, options: request.options),
+              reading.confidence >= 0.7,
+              let action = actions.first(where: { $0.id == reading.actionID }) else { return nil }
+        return (reading, action)
+    }
+}

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 import NotchKit
+import Voice
 @testable import NotchEngine
 
 @MainActor @Observable
@@ -118,7 +119,7 @@ private final class FakeApp: NotchApp {
 
     /// Writes a PNG of the collapsed notch for eyeballing (into the package's build/dev).
     private func render(_ model: NotchViewModel, to name: String) throws {
-        let view = NotchRootView(model: model, commandBar: CommandBarModel(), openSettings: {}, openCommandBar: {},
+        let view = NotchRootView(model: model, commandBar: CommandBarModel(), voice: VoiceSession(), capture: VoiceCapture(), openSettings: {}, openCommandBar: {},
                                  closeCommandBar: {})
             .frame(width: 700, height: 60)
             .background(Color(white: 0.85))

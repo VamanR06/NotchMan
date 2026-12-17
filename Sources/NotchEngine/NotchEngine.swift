@@ -40,6 +40,11 @@ public final class NotchEngine {
     private var hold = HoldToTalk()
     private var holdTimer: Task<Void, Never>?
     private let capture = VoiceCapture()
+    /// What you said and what came of it (see `VoiceSession`).
+    let voice = VoiceSession()
+    /// The notch showing the current spoken request.
+    private weak var voiceModel: NotchViewModel?
+    private var listeningBadge: Task<Void, Never>?
     private var talkTask: Task<Void, Never>?
     private var huds: SystemHUDs?
     private var dragTimer: Timer?
@@ -71,8 +76,8 @@ public final class NotchEngine {
         rebuildNotches()
         installMouseMonitors()
         hotKey = HotKey { [weak self] pressed in self?.hotKeyEvent(pressed: pressed) }
-        commandBar.capture = capture
-        commandBar.onCancelVoice = { [weak self] in self?.cancelTalking() }
+        voice.commands = { [weak self] query in self?.commands(for: query) ?? .none }
+        voice.present = { [weak self] presentation in self?.presentVoice(presentation) }
         NotchSpeech.shared.speak = { text in if Speaker.isEnabled { Speaker.shared.speak(text) } }
         hotKey?.update()
         MainThreadWatchdog.shared.start()
@@ -241,7 +246,7 @@ public final class NotchEngine {
     private func makeNotch(geometry: NotchGeometry) -> ScreenNotch {
         let model = NotchViewModel(apps: apps, geometry: geometry)
         let panel = NotchPanel(contentRect: .zero)
-        let root = NotchRootView(model: model, commandBar: commandBar,
+        let root = NotchRootView(model: model, commandBar: commandBar, voice: voice, capture: capture,
                                  openSettings: { [weak self] in self?.showSettings() },
                                  openCommandBar: { [weak self, weak model] in
                                      guard let self, let model else { return }
@@ -288,7 +293,7 @@ public final class NotchEngine {
         // Closing the notch at any point stops the reply being read out (and talking, if you were).
         model.onClosed = { [weak self] in
             Speaker.shared.clear()
-            if self?.commandBar.voice == .listening || self?.commandBar.voice == .transcribing { self?.cancelTalking() }
+            self?.cancelTalking()
         }
         model.onCollapse = { [weak panel] in
             guard let panel, panel.isKeyWindow else { return }
@@ -534,7 +539,7 @@ public final class NotchEngine {
     /// you hovered open), and pressed again closes the bar — and the notch too, if the hotkey opened it.
     private func toggleFromHotKey() {
         guard let model = attentionTarget, let notch = notches.values.first(where: { $0.model === model }) else { return }
-        switch Self.hotKeyAction(state: model.state, barShown: model.isCommandBarShown) {
+        switch Self.hotKeyAction(state: model.state, barShown: model.isCommandBarShown || model.isVoiceShown) {
         case .close:
             closeCommandBar(on: model)
         case .addBar, .open:
@@ -585,54 +590,127 @@ public final class NotchEngine {
         }
     }
 
+    /// Listening starts without opening the notch: a mic and level meter beside it. The notch opens only for a reply.
     private func startTalking() {
-        guard let model = attentionTarget, let notch = notches.values.first(where: { $0.model === model }) else { return }
-        if !model.isCommandBarShown || model.state == .collapsed { showCommandBar(on: notch) }
+        guard let model = attentionTarget else { return }
+        Speaker.shared.clear()
+        talkTask?.cancel()
+        voiceModel = model
+        voice.startListening()
         let transcriber = Transcriber.shared
         guard transcriber.isAvailable else {
-            commandBar.voice = .needsModel
+            voice.needsModel()
+            presentVoice(.panel)
+            Task { try? await transcriber.prepare() }
             return
         }
-        talkTask?.cancel()
-        commandBar.startVoice()
-        Task { try? await transcriber.prepare() }  // loads it while you talk
+        if model.state == .expanded { presentVoice(.panel) } else { showListeningBadge(on: model) }
+        Task { try? await transcriber.prepare() }  // already loaded at launch; this is cheap then
         talkTask = Task { [weak self] in
             do {
                 try await self?.capture.start()
             } catch {
-                self?.commandBar.voice = .failed(error.localizedDescription)
+                self?.voice.fail(error.localizedDescription)
+                self?.presentVoice(.panel)
             }
         }
     }
 
     private func finishTalking() {
-        guard commandBar.voice == .listening else { return }
-        commandBar.voice = .transcribing
+        guard voice.phase == .listening else { return }
+        voice.transcribing()
         talkTask = Task { [weak self] in
             guard let self else { return }
-            let samples = await self.capture.stop(tail: 0.3)
+            let samples = await self.capture.stop(tail: 0.25)
             do {
                 let heard = try await Transcriber.shared.transcribe(samples)
-                guard !Task.isCancelled, self.commandBar.voice == .transcribing else { return }
-                guard !heard.isEmpty else {
-                    self.commandBar.voice = .failed("Didn't catch that. Hold ⌥Space while you talk.")
-                    return
-                }
-                let text = VocabularyFix.correct(heard, names: self.spokenNames())
-                self.commandBar.submitVoice(text, pending: PendingDecisions.shared.items)
+                guard !Task.isCancelled, self.voice.phase == .transcribing else { return }
+                self.handleHeard(heard)
             } catch {
                 guard !Task.isCancelled else { return }
-                self.commandBar.voice = .failed(error.localizedDescription)
+                self.voice.fail(error.localizedDescription)
+                self.presentVoice(.panel)
             }
         }
     }
 
-    /// Esc while listening or transcribing.
+    /// Transcribed speech (from holding the shortcut, or after the wake word): snap names, then run it.
+    private func handleHeard(_ heard: String) {
+        stopListeningBadge()
+        guard !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            presentVoice(.badge(NotchTransient(id: "voice", systemImage: "mic.slash", text: "Didn't catch that")))
+            return
+        }
+        voice.handle(VocabularyFix.correct(heard, names: spokenNames()))
+    }
+
+    /// The mic and its level beside the closed notch while you talk.
+    private func showListeningBadge(on model: NotchViewModel) {
+        listeningBadge?.cancel()
+        listeningBadge = Task { [weak self, weak model] in
+            while !Task.isCancelled, let self, let model,
+                  self.voice.phase == .listening || self.voice.phase == .transcribing {
+                if model.state == .collapsed {
+                    model.show(NotchTransient(id: "voice-listen", systemImage: "mic.fill", level: max(0.04, self.capture.level),
+                                              tint: self.voice.phase == .listening ? .red : .white, duration: 1))
+                }
+                try? await Task.sleep(for: .milliseconds(70))
+            }
+        }
+    }
+
+    private func stopListeningBadge() {
+        listeningBadge?.cancel()
+        listeningBadge = nil
+        if voiceModel?.transient?.id == "voice-listen" { voiceModel?.hideTransient() }
+    }
+
+    /// Shows a spoken request's result: a badge beside the closed notch, the voice panel, or a notch app.
+    private func presentVoice(_ presentation: VoiceSession.Presentation) {
+        guard let model = voiceModel ?? attentionTarget,
+              let notch = notches.values.first(where: { $0.model === model }) else { return }
+        stopListeningBadge()
+        switch presentation {
+        case .badge(let transient):
+            if model.state == .collapsed {
+                model.show(transient)
+            } else {
+                // The notch is open already: say it in the panel instead.
+                voice.show(result: transient.text ?? "")
+                openVoicePanel(on: notch)
+            }
+        case .panel:
+            openVoicePanel(on: notch)
+        case .reveal(let appID):
+            if model.state == .collapsed { model.expand() }
+            model.keyboardHeld = true
+            model.isVoiceShown = false
+            model.isCommandBarShown = false
+            model.userSelect(appID)
+        }
+    }
+
+    /// The notch opens for the reply and stays open until you click outside it, press Esc or tap the shortcut.
+    private func openVoicePanel(on notch: ScreenNotch) {
+        let model = notch.model
+        if model.state == .collapsed {
+            model.expand()
+            model.barOpenedNotch = true
+        }
+        model.keyboardHeld = true
+        model.isLauncherOpen = false
+        model.isCommandBarShown = false
+        withAnimation(.easeOut(duration: 0.15)) { model.isVoiceShown = true }
+        notch.panel.makeKey()
+    }
+
+    /// Stops listening and whatever the spoken request was doing (Esc, or the notch closed).
     private func cancelTalking() {
         talkTask?.cancel()
         capture.cancel()
         hold = HoldToTalk()
-        commandBar.voice = .idle
+        stopListeningBadge()
+        voice.cancel()
     }
 
     /// Names a misheard word is snapped to: projects, sessions, apps, shelf folders.
@@ -640,7 +718,7 @@ public final class NotchEngine {
         let offered = commands(for: "")
         var names = offered.items.map(\.title)
         names += offered.items.compactMap { $0.subtitle?.components(separatedBy: " · ").first }
-        names += ["ChatGPT", "NotchMan", "Claude"] + VoiceRouting.chatGPTTopics
+        names += ["ChatGPT", "NotchMan", "Claude"] + VoiceRouting.chatGPTTopics + InstalledApps.shared.apps.map(\.name)
         return Array(Set(names.filter { !$0.contains(" ") || $0.count <= 24 }))
     }
 
@@ -674,6 +752,7 @@ public final class NotchEngine {
         // Typing in it keeps the notch open until Esc or a click outside, wherever the mouse goes.
         model.keyboardHeld = true
         model.isLauncherOpen = false
+        model.isVoiceShown = false
         withAnimation(.easeOut(duration: 0.12)) { model.isCommandBarShown = true }
     }
 
@@ -686,7 +765,10 @@ public final class NotchEngine {
             closeFromKeyboard(notch)
             return
         }
-        withAnimation(.easeOut(duration: 0.12)) { model.isCommandBarShown = false }
+        withAnimation(.easeOut(duration: 0.12)) {
+            model.isCommandBarShown = false
+            model.isVoiceShown = false
+        }
         // Back to an ordinary hover: moving away closes the notch again.
         model.keyboardHeld = false
         notch.panel.makeFirstResponder(notch.panel.contentView)
@@ -694,7 +776,7 @@ public final class NotchEngine {
 
     /// Everything the apps offer for `query`, plus each app itself (to switch to it).
     func commands(for query: String) -> NotchCommands {
-        var all = NotchCommands()
+        var all = Self.macAppCommands(query)
         for provider in commandProviders {
             let offered = provider(query)
             all.items += offered.items
@@ -715,8 +797,6 @@ public final class NotchEngine {
     /// A command ran: show the app it belongs to, or close the notch (it opened something elsewhere).
     private func commandRan(revealing appID: String?) {
         guard let notch = notches.values.first(where: { $0.model.isCommandBarShown }) else { return }
-        // Something you said ran elsewhere (opened a file): the notch stays open to show it, until you close it.
-        if appID == nil, commandBar.runningVoice { return }
         if let appID {
             notch.model.userSelect(appID)
             notch.panel.makeFirstResponder(notch.panel.contentView)
@@ -751,6 +831,7 @@ public final class NotchEngine {
             return true
         }
         if event.keyCode == 53 {  // Esc: the app may use it first (e.g. to drop a selection)
+            if notch.model.isVoiceShown { closeFromKeyboard(notch); return true }
             if notch.model.selectedApp?.handleKey(event) != true { closeFromKeyboard(notch) }
             return true
         }

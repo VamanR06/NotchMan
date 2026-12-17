@@ -9,6 +9,8 @@ public enum VoiceRoute: Equatable {
     case decide(id: String, answer: Answer)
     /// Nothing to run; show this instead ("Two requests are waiting. Say which project.").
     case message(String)
+    /// "open Spotify", "quit Slack": an app by name, run at once if one matches (else it's Do it's).
+    case app(name: String, open: Bool, text: String)
 
     public enum Answer: Equatable { case allow, deny }
 }
@@ -58,12 +60,34 @@ public enum VoiceRouting {
             let rest = dropping(prefixWords: prefix.split(separator: " ").count, from: text)
             return rest.isEmpty ? .message("Say what you want after “\(prefix)”.") : .row(row, text: rest)
         }
-        // "what's next on my coachbot Trello?": that's ChatGPT's connector, not something Claude Code can see.
+        // A service only ChatGPT is connected to (Settings → Voice): it goes there.
         let words = " " + spoken + " "
         if chatGPTTopics.contains(where: { words.contains(" " + normalized($0) + " ") }) {
             return .row(chatGPTRow, text: text)
         }
+        if let (name, open) = appRequest(spoken) {
+            return .app(name: name, open: open, text: text)
+        }
         return text.isEmpty ? .message("Didn't catch that.") : .row(doItRow, text: text)
+    }
+
+    static let openVerbs = ["open up", "open", "launch", "start up", "switch to", "go to", "bring up", "pull up", "show me",
+                            "fire up"]
+    static let quitVerbs = ["quit", "close", "kill", "exit"]
+
+    /// "open Spotify" → ("spotify", open), "quit the Slack app" → ("slack", quit). Only a short name and nothing
+    /// chained ("open Safari and go to …" is Do it's).
+    static func appRequest(_ spoken: String) -> (String, Bool)? {
+        for (verbs, open) in [(openVerbs, true), (quitVerbs, false)] {
+            for verb in verbs where spoken.hasPrefix(verb + " ") {
+                var words = spoken.dropFirst(verb.count + 1).split(separator: " ").map(String.init)
+                while let first = words.first, ["my", "the", "up", "a"].contains(first) { words.removeFirst() }
+                while let last = words.last, ["app", "application", "please", "now"].contains(last) { words.removeLast() }
+                guard (1...3).contains(words.count), !words.contains("and"), !words.contains("then") else { return nil }
+                return (words.joined(separator: " "), open)
+            }
+        }
+        return nil
     }
 
     /// "yes", "approve orbit", "no" — an answer when the whole thing is one of the answer words, optionally followed

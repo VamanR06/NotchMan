@@ -1,7 +1,6 @@
 import AppKit
 import NotchKit
 import SwiftUI
-import Voice
 import os
 
 /// The command bar: type to find anything the apps offer, or say what you want done. Local matches show as you type;
@@ -32,30 +31,9 @@ final class CommandBarModel {
         var isLoading: Bool { !isDone && error == nil }
     }
 
-    /// Talking to the bar (hold ⌥Space).
-    enum VoiceState: Equatable {
-        case idle, listening, transcribing
-        /// The voice model isn't on this Mac yet.
-        case needsModel
-        case failed(String)
-    }
-
-    var voice: VoiceState = .idle
-    /// What you said didn't run anything ("Nothing is waiting for an answer"), or what a spoken yes/no did.
-    private(set) var notice: String?
-    /// The microphone, for the level meter.
-    @ObservationIgnored var capture: VoiceCapture?
-    /// Esc while listening or transcribing.
-    @ObservationIgnored var onCancelVoice: () -> Void = {}
-    /// The answer showing was asked for by voice, so it's said out loud when it's done.
-    private(set) var speaksAnswer = false
-    /// A spoken request is running or its result is showing: the notch stays open for it (see `NotchEngine.commandRan`).
-    @ObservationIgnored private(set) var runningVoice = false
-
     var query = "" {
         didSet {
             guard query != oldValue else { return }
-            notice = nil
             confirming = nil
             if answer != nil { closeAnswer() }  // typing again goes back to the results
             update()
@@ -86,9 +64,6 @@ final class CommandBarModel {
         jevTask?.cancel()
         answerTask?.cancel()
         answer = nil
-        speaksAnswer = false
-        notice = nil
-        if voice != .listening && voice != .transcribing { voice = .idle }
         query = ""
         interpretation = nil
         rows = []
@@ -143,7 +118,6 @@ final class CommandBarModel {
                 guard !Task.isCancelled else { return }
                 self?.answer?.text = text
                 self?.answer?.isDone = true
-                if self?.speaksAnswer == true { NotchSpeech.shared.say(reply: text) }
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.answer?.error = error.localizedDescription
@@ -155,55 +129,6 @@ final class CommandBarModel {
     func closeAnswer() {
         answerTask?.cancel()
         answer = nil
-        speaksAnswer = false
-    }
-
-    // MARK: Voice
-
-    static func title(of row: Row) -> String {
-        switch row {
-        case .action(let reading, let action): action.summary(reading.choices)
-        case .item(let item): item.title
-        case .askClaude(let text): "Ask Claude: “\(text)”"
-        }
-    }
-
-    func startVoice() {
-        notice = nil
-        voice = .listening
-    }
-
-    /// What you said, transcribed: answer what's waiting, or run the row its rules pick (see `VoiceRouting`).
-    func submitVoice(_ text: String, pending: [PendingDecision]) {
-        voice = .idle
-        switch VoiceRouting.route(text, pending: pending) {
-        case .message(let message):
-            if answer == nil { query = text }
-            notice = message
-        case .decide(let id, let spoken):
-            guard let decision = pending.first(where: { $0.id == id }) else { return }
-            decision.resolve(spoken == .allow ? .allow : .deny)
-            notice = (spoken == .allow ? "Allowed: " : "Denied: ") + decision.summary
-        case .row(let id, let request):
-            closeAnswer()
-            query = request
-            let row = rows.first { if case .item(let item) = $0 { item.id == id } else { false } } ?? rows.first
-            guard let row else { return }
-            selection = rows.firstIndex { $0.id == row.id } ?? 0
-            speaksAnswer = true
-            NotchSpeech.shared.speakNextChatReply = true
-            runningVoice = true
-            let title = Self.title(of: row)
-            run(row)
-            runningVoice = false
-            NotchSpeech.shared.speakNextChatReply = false
-            // A row that needs a second Return waits for it; one that answers in the bar shows it. Anything else ran
-            // somewhere else: say so here, and leave the notch open until you close it.
-            if confirming == nil, answer == nil {
-                speaksAnswer = false
-                notice = "Done: " + title
-            }
-        }
     }
 
     /// One word is a search; two or more might be a request.
@@ -282,9 +207,7 @@ struct CommandBarView: View {
                     .onKeyPress(.downArrow) { bar.move(1); return .handled }
                     .onKeyPress(.upArrow) { bar.move(-1); return .handled }
                     .onKeyPress(.escape) {
-                        Speaker.shared.stop()
-                        if bar.voice == .listening || bar.voice == .transcribing { bar.onCancelVoice() }
-                        else if bar.answer != nil { bar.closeAnswer() } else if bar.query.isEmpty { close() } else { bar.query = "" }
+                        if bar.answer != nil { bar.closeAnswer() } else if bar.query.isEmpty { close() } else { bar.query = "" }
                         return .handled
                     }
                 if bar.isAsking { NotchSpinner(size: 11, lineWidth: 1.6) }
@@ -292,18 +215,8 @@ struct CommandBarView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.1)))
 
-            if bar.voice != .idle {
-                VoiceStrip(state: bar.voice, capture: bar.capture)
-            } else if let notice = bar.notice {
-                Text(notice)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(2)
-                    .padding(.horizontal, 12)
-            }
-
             if let answer = bar.answer {
-                AnswerView(answer: answer, spoken: bar.speaksAnswer, back: bar.closeAnswer)
+                AnswerView(answer: answer, back: bar.closeAnswer)
             } else {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
@@ -317,7 +230,7 @@ struct CommandBarView: View {
                                     bar.run(row)
                                 }
                         }
-                        if bar.rows.isEmpty && bar.voice == .idle { hints }
+                        if bar.rows.isEmpty { hints }
                     }
                 }
                 .onChange(of: bar.selection) { _, index in
@@ -340,9 +253,7 @@ struct CommandBarView: View {
             Text(JevSettings.isAvailable
                  ? "Or describe what you want: “approve the agent in NotchMan”, “check off call recruiter”."
                  : "Connect Jev in Settings → Intelligence to describe what you want in your own words.")
-            Text(VoiceSettings.isEnabled ? "Hold \(HotKey.preset.title) to talk instead: “turn on dark mode”, “hey chat, …”."
-                                          : "↑↓ to choose · Return to run · Esc to close")
-            if VoiceSettings.isEnabled { Text("↑↓ to choose · Return to run · Esc to close") }
+            Text("↑↓ to choose · Return to run · Esc to close · hold \(HotKey.preset.title) to talk")
         }
         .font(.system(size: 11))
         .foregroundStyle(.white.opacity(0.45))
@@ -353,15 +264,7 @@ struct CommandBarView: View {
 /// Claude's answer (or the error), with the question above it.
 private struct AnswerView: View {
     let answer: CommandBarModel.Answer
-    /// Asked by voice: the reply shows as it's spoken.
-    let spoken: Bool
     let back: () -> Void
-    private var speaker: Speaker { Speaker.shared }
-
-    /// The words being said, lit up as they're spoken (the rest dim), while the reply is read out.
-    private var showsSpokenWords: Bool {
-        spoken && answer.isDone && speaker.isSpeaking && !speaker.transcript.isEmpty
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -369,20 +272,12 @@ private struct AnswerView: View {
                 Image(systemName: "sparkle").foregroundStyle(.orange)
                 Text(answer.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 Spacer()
-                if spoken && speaker.isSpeaking {
-                    Button { speaker.stop() } label: {
-                        Label("Stop", systemImage: "speaker.slash.fill").font(.system(size: 10))
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
-                }
                 Button("Back (Esc)", action: back).buttonStyle(.plain).font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.5))
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if showsSpokenWords {
-                        SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
-                    } else if let text = answer.text, !text.isEmpty, !(spoken && answer.isLoading) {
+                    if let text = answer.text, !text.isEmpty {
                         Text(text).textSelection(.enabled)
                     }
                     ForEach(PendingDecisions.shared.forCommandBar) { decision in
@@ -393,7 +288,7 @@ private struct AnswerView: View {
                     } else if answer.isLoading {
                         HStack(spacing: 6) {
                             NotchSpinner(size: 11, lineWidth: 1.6)
-                            Text(!PendingDecisions.shared.forCommandBar.isEmpty ? "Waiting for you · or hold the shortcut and say “yes” or “no”"
+                            Text(!PendingDecisions.shared.forCommandBar.isEmpty ? "Waiting for you"
                                  : answer.text?.isEmpty == false ? "Still going… (Esc stops)" : "Thinking… (Esc stops)")
                                 .foregroundStyle(.white.opacity(0.5))
                         }
@@ -466,132 +361,5 @@ private struct CommandRowView: View {
         if case .item(let item) = row, item.needsConfirm, selected { return "↩ (asks first)" }
         if case .action(_, let action) = row, action.risk == .confirm, selected { return "↩ (asks first)" }
         return selected ? "↩" : ""
-    }
-}
-
-/// Listening (with the microphone's level), working out what you said, or why it can't listen.
-private struct VoiceStrip: View {
-    let state: CommandBarModel.VoiceState
-    let capture: VoiceCapture?
-    private var transcriber: Transcriber { Transcriber.shared }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            switch state {
-            case .listening:
-                Image(systemName: "mic.fill").foregroundStyle(.red)
-                LevelBars(level: capture?.level ?? 0)
-                Text("Listening… release to send").foregroundStyle(.white.opacity(0.7))
-            case .transcribing:
-                NotchSpinner(size: 11, lineWidth: 1.6)
-                Text(transcriber.phase == .loading ? "Loading the voice model…" : "Working out what you said…")
-                    .foregroundStyle(.white.opacity(0.7))
-            case .needsModel:
-                Image(systemName: "arrow.down.circle").foregroundStyle(.white.opacity(0.7))
-                modelText
-                Spacer(minLength: 6)
-                if case .downloading = transcriber.phase {} else if transcriber.phase != .loading {
-                    Button("Download") { Task { try? await transcriber.prepare() } }
-                        .buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                }
-            case .failed(let message):
-                Image(systemName: "mic.slash").foregroundStyle(.orange)
-                Text(message).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
-            case .idle:
-                EmptyView()
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 11))
-        .padding(.horizontal, 12)
-    }
-
-    @ViewBuilder private var modelText: some View {
-        switch transcriber.phase {
-        case .downloading(let fraction):
-            Text("Downloading the voice model… \(Int(fraction * 100))%").foregroundStyle(.white.opacity(0.7))
-        case .loading:
-            Text("Getting the voice model ready…").foregroundStyle(.white.opacity(0.7))
-        case .ready:
-            Text("Ready. Hold the shortcut again to talk.").foregroundStyle(.white.opacity(0.7))
-        case .failed(let error):
-            Text("Couldn't get the voice model: \(error)").foregroundStyle(.orange).lineLimit(2)
-        case .notDownloaded:
-            Text("Talking needs a one-time download (about 500 MB, stays on this Mac).").foregroundStyle(.white.opacity(0.7))
-        }
-    }
-}
-
-private struct LevelBars: View {
-    let level: Double
-    private let weights: [Double] = [0.55, 0.85, 1, 0.75, 0.5]
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(weights.indices, id: \.self) { index in
-                Capsule()
-                    .fill(.white.opacity(0.8))
-                    .frame(width: 2.5, height: 3 + 11 * min(1, level * weights[index]))
-            }
-        }
-        .frame(height: 14)
-        .animation(.easeOut(duration: 0.08), value: level)
-    }
-}
-
-/// "Do it" waiting on you: what it wants to run, with Allow / Always / Deny (or say “yes” / “no”).
-private struct DecisionChip: View {
-    let decision: PendingDecision
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(decision.risk == nil ? .orange : .red)
-                Text(decision.action).font(.system(size: 11, weight: .semibold))
-                if let risk = decision.risk {
-                    Text(risk).font(.system(size: 10)).foregroundStyle(.red.opacity(0.9))
-                }
-            }
-            Text(decision.summary)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.8))
-                .lineLimit(3)
-                .textSelection(.enabled)
-            HStack(spacing: 6) {
-                chipButton("Allow", prominent: true) { decision.resolve(.allow) }
-                if decision.alwaysLabel != nil { chipButton("Always") { decision.resolve(.always) } }
-                chipButton("Deny") { decision.resolve(.deny) }
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
-    }
-
-    private func chipButton(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: prominent ? .semibold : .regular))
-                .padding(.horizontal, 10).padding(.vertical, 3)
-                .background(Capsule().fill(prominent ? Color.accentColor : .white.opacity(0.12)))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// A reply being read out: the part already said is bright, the rest dim, so the words appear as they're spoken.
-private struct SpokenWords: View {
-    let text: String
-    let spoken: Int
-
-    var body: some View {
-        let cut = text.index(text.startIndex, offsetBy: min(max(spoken, 0), text.count))
-        var said = AttributedString(String(text[..<cut]))
-        said.foregroundColor = .white
-        var rest = AttributedString(String(text[cut...]))
-        rest.foregroundColor = .white.opacity(0.28)
-        return Text(said + rest)
-            .font(.system(size: 14, weight: .medium))
-            .animation(.easeOut(duration: 0.12), value: spoken)
     }
 }

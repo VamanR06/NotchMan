@@ -24,10 +24,21 @@ import Testing
                 == .row(VoiceRouting.chatGPTRow, text: "Can you tell me what's next on my coachbot Trello?"))
         #expect(VoiceRouting.route("open my Trello board", pending: [], chatGPTTopics: ["Trello", "Linear"])
                 == .row(VoiceRouting.chatGPTRow, text: "open my Trello board"))
-        #expect(VoiceRouting.route("open my trellos", pending: [], chatGPTTopics: ["Trello"])
-                == .row(VoiceRouting.doItRow, text: "open my trellos"), "whole words only")
-        #expect(VoiceRouting.route("open my Trello board", pending: [], chatGPTTopics: [])
-                == .row(VoiceRouting.doItRow, text: "open my Trello board"))
+        #expect(VoiceRouting.route("what's on my trellos", pending: [], chatGPTTopics: ["Trello"])
+                == .row(VoiceRouting.doItRow, text: "what's on my trellos"), "whole words only")
+        #expect(VoiceRouting.route("what's on my Trello board", pending: [], chatGPTTopics: [])
+                == .row(VoiceRouting.doItRow, text: "what's on my Trello board"))
+    }
+
+    @Test func openAndQuitApps() {
+        #expect(VoiceRouting.route("Open Spotify.", pending: []) == .app(name: "spotify", open: true, text: "Open Spotify."))
+        #expect(VoiceRouting.route("launch the VS Code app", pending: [])
+                == .app(name: "vs code", open: true, text: "launch the VS Code app"))
+        #expect(VoiceRouting.route("quit Slack", pending: []) == .app(name: "slack", open: false, text: "quit Slack"))
+        #expect(VoiceRouting.route("open Safari and go to Trello", pending: [])
+                == .row(VoiceRouting.doItRow, text: "open Safari and go to Trello"))
+        #expect(VoiceRouting.route("open the resume I downloaded yesterday", pending: [])
+                == .row(VoiceRouting.doItRow, text: "open the resume I downloaded yesterday"), "too long for an app name")
     }
 
     @Test func anythingElseIsDoIt() {

@@ -1,9 +1,12 @@
 import SwiftUI
 import NotchKit
+import Voice
 
 struct NotchRootView: View {
     let model: NotchViewModel
     let commandBar: CommandBarModel
+    let voice: VoiceSession
+    let capture: VoiceCapture
     let openSettings: () -> Void
     let openCommandBar: () -> Void
     let closeCommandBar: () -> Void
@@ -144,6 +147,9 @@ struct NotchRootView: View {
                             AppLauncher(model: model)
                                 .padding(.top, 6)
                                 .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        } else if model.isVoiceShown {
+                            VoicePanel(session: voice, capture: capture)
+                                .transition(.opacity)
                         } else if model.isCommandBarShown {
                             CommandBarView(bar: commandBar, close: closeCommandBar)
                                 .transition(.opacity)

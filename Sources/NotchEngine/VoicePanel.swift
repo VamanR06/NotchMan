@@ -1,0 +1,175 @@
+import NotchKit
+import SwiftUI
+import Voice
+
+/// The open notch while you talk to it: what you said, then the reply as it's spoken. Nothing else.
+struct VoicePanel: View {
+    let session: VoiceSession
+    let capture: VoiceCapture
+    private var speaker: Speaker { Speaker.shared }
+    private var transcriber: Transcriber { Transcriber.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            heardLine
+            result
+            ForEach(PendingDecisions.shared.forCommandBar) { decision in
+                DecisionChip(decision: decision)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18).padding(.top, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.black)
+        .animation(.easeOut(duration: 0.18), value: session.phase)
+    }
+
+    /// Listening (level bars), or the words you said.
+    @ViewBuilder private var heardLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            switch session.phase {
+            case .listening:
+                LevelBars(level: capture.level).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                Text("Listening").foregroundStyle(.white.opacity(0.5))
+            case .transcribing:
+                LevelBars(level: 0.15).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                Text(transcriber.phase == .loading ? "One moment" : "…").foregroundStyle(.white.opacity(0.5))
+            case .needsModel:
+                Text(modelText).foregroundStyle(.white.opacity(0.6))
+            default:
+                Text(session.heard)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(2)
+            }
+        }
+        .font(.system(size: 15, weight: .medium))
+    }
+
+    @ViewBuilder private var result: some View {
+        switch session.phase {
+        case .working:
+            if PendingDecisions.shared.forCommandBar.isEmpty {
+                NotchSpinner(size: 13, lineWidth: 1.8)
+            }
+        case .answered:
+            if let proposal = session.proposal {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(proposal.summary).font(.system(size: 17, weight: .semibold))
+                    HStack(spacing: 8) {
+                        PillButton("Do it", prominent: true, action: session.confirmProposal)
+                        PillButton("Cancel", action: session.cancel)
+                    }
+                }
+            } else if speaker.isSpeaking, !speaker.transcript.isEmpty {
+                SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    Text(session.reply)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.white)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        case .failed(let message):
+            Text(message).font(.system(size: 13)).foregroundStyle(.orange).lineLimit(3)
+        default:
+            EmptyView()
+        }
+    }
+
+    private var modelText: String {
+        switch transcriber.phase {
+        case .downloading(let fraction): "Getting the voice model ready… \(Int(fraction * 100))%"
+        case .loading: "Getting the voice model ready…"
+        case .failed(let error): "Couldn't get the voice model: \(error)"
+        default: "Talking needs a one-time download (about 500 MB). Settings → General → Voice."
+        }
+    }
+}
+
+struct LevelBars: View {
+    let level: Double
+    private let weights: [Double] = [0.55, 0.85, 1, 0.75, 0.5]
+
+    var body: some View {
+        HStack(spacing: 2.5) {
+            ForEach(weights.indices, id: \.self) { index in
+                Capsule()
+                    .fill(.white.opacity(0.85))
+                    .frame(width: 3, height: 4 + 12 * min(1, level * weights[index]))
+            }
+        }
+        .frame(height: 16)
+        .animation(.easeOut(duration: 0.08), value: level)
+    }
+}
+
+/// A reply being read out: the part already said is bright, the rest dim, so the words appear as they're spoken.
+struct SpokenWords: View {
+    let text: String
+    let spoken: Int
+
+    var body: some View {
+        let cut = text.index(text.startIndex, offsetBy: min(max(spoken, 0), text.count))
+        var said = AttributedString(String(text[..<cut]))
+        said.foregroundColor = .white
+        var rest = AttributedString(String(text[cut...]))
+        rest.foregroundColor = .white.opacity(0.22)
+        return Text(said + rest)
+            .font(.system(size: 17, weight: .medium))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(.easeOut(duration: 0.12), value: spoken)
+    }
+}
+
+/// Do it waiting on you: what it wants to run, with Allow / Always / Deny (or say “yes” / “no”).
+struct DecisionChip: View {
+    let decision: PendingDecision
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "hand.raised.fill").foregroundStyle(decision.risk == nil ? .orange : .red)
+                Text(decision.action).font(.system(size: 11, weight: .semibold))
+                if let risk = decision.risk {
+                    Text(risk).font(.system(size: 10)).foregroundStyle(.red.opacity(0.9))
+                }
+            }
+            Text(decision.summary)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.8))
+                .lineLimit(3)
+                .textSelection(.enabled)
+            HStack(spacing: 6) {
+                PillButton("Allow", prominent: true) { decision.resolve(.allow) }
+                if decision.alwaysLabel != nil { PillButton("Always") { decision.resolve(.always) } }
+                PillButton("Deny") { decision.resolve(.deny) }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+    }
+}
+
+struct PillButton: View {
+    let title: String
+    let prominent: Bool
+    let action: () -> Void
+
+    init(_ title: String, prominent: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.prominent = prominent
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: prominent ? .semibold : .regular))
+                .padding(.horizontal, 11).padding(.vertical, 4)
+                .background(Capsule().fill(prominent ? Color.accentColor : .white.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+    }
+}

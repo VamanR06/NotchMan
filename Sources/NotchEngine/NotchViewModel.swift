@@ -28,6 +28,8 @@ final class NotchViewModel {
     var isLauncherOpen = false
     /// The command bar is showing over the selected app.
     var isCommandBarShown = false
+    /// The voice panel (what you said, and the reply) is showing over the app.
+    var isVoiceShown = false
     /// The hotkey opened the notch for the bar, so closing the bar closes the notch too.
     @ObservationIgnored var barOpenedNotch = false
 
@@ -434,6 +436,7 @@ final class NotchViewModel {
         selectionGraceRect = nil
         isLauncherOpen = false
         isCommandBarShown = false
+        isVoiceShown = false
         barOpenedNotch = false
         openingChoice?.cancel()
         openingChoice = nil
@@ -476,6 +479,11 @@ final class NotchViewModel {
     // MARK: - Transients
 
     /// Shows `transient` until its duration passes; a newer one replaces it and restarts the timer.
+    func hideTransient() {
+        transientExpiry?.cancel()
+        withAnimation(.easeOut(duration: 0.15)) { transient = nil }
+    }
+
     func show(_ transient: NotchTransient) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { self.transient = transient }
         transientExpiry?.cancel()

@@ -41,7 +41,7 @@ let package = Package(
         .testTarget(name: "NotchKitTests", dependencies: ["NotchKit"]),
         .testTarget(name: "NotchModsTests", dependencies: ["NotchMods", "NotchKit"]),
         .testTarget(name: "CalendarAppTests", dependencies: ["CalendarApp"]),
-        .testTarget(name: "NotchEngineTests", dependencies: ["NotchEngine", "NotchKit"]),
+        .testTarget(name: "NotchEngineTests", dependencies: ["NotchEngine", "NotchKit", "Voice"]),
         .testTarget(name: "VoiceTests", dependencies: ["Voice", "NotchKit"]),
         .testTarget(name: "TasksAppTests", dependencies: ["TasksApp"]),
         .testTarget(name: "JobsAppTests", dependencies: ["JobsApp"]),
