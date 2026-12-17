@@ -1,0 +1,195 @@
+import Foundation
+
+/// What to do with something you said. Rules only, no model: a few spoken prefixes pick who handles it, short
+/// yes/no answers settle what's waiting, and everything else goes to the "Do it" runner.
+public enum VoiceRoute: Equatable {
+    /// Run the command-bar row with this id, built for `text` (the request without its spoken prefix).
+    case row(String, text: String)
+    /// Answer a pending decision.
+    case decide(id: String, answer: Answer)
+    /// Nothing to run; show this instead ("Two requests are waiting. Say which project.").
+    case message(String)
+
+    public enum Answer: Equatable { case allow, deny }
+}
+
+public enum VoiceRouting {
+    /// Rows the Agents app offers for anything typed (see `ClaudeFallback`).
+    public static let chatGPTRow = "chat.chatgpt"
+    public static let askClaudeRow = "claude.ask"
+    public static let agentRow = "claude.agent"
+    public static let doItRow = "mac.do"
+
+    /// Spoken prefixes, longest first, and the row each one picks.
+    static let prefixes: [(String, String)] = [
+        ("hey chatgpt", chatGPTRow), ("hey chat gpt", chatGPTRow), ("ask chatgpt", chatGPTRow),
+        ("ask chat gpt", chatGPTRow), ("hey chat", chatGPTRow), ("chatgpt", chatGPTRow), ("chat gpt", chatGPTRow),
+        ("start an agent to", agentRow), ("start an agent", agentRow), ("start agent", agentRow), ("agent", agentRow),
+        ("hey claude", askClaudeRow), ("ask claude", askClaudeRow),
+    ]
+
+    static let yesWords: Set<String> = ["yes", "yeah", "yep", "yup", "allow", "approve", "approved", "sure", "ok", "okay",
+                                        "go ahead", "do it", "allow it", "approve it", "yes please", "go for it"]
+    static let noWords: Set<String> = ["no", "nope", "nah", "deny", "deny it", "don't", "dont", "do not", "cancel",
+                                       "stop", "reject", "no thanks"]
+
+    public static func route(_ transcript: String, pending: [PendingDecision]) -> VoiceRoute {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken = normalized(text)
+        if let answer = answer(in: spoken) {
+            return decide(answer, spoken: spoken, pending: pending)
+        }
+        for (prefix, row) in prefixes where spoken == prefix || spoken.hasPrefix(prefix + " ") {
+            let rest = dropping(prefixWords: prefix.split(separator: " ").count, from: text)
+            return rest.isEmpty ? .message("Say what you want after “\(prefix)”.") : .row(row, text: rest)
+        }
+        return text.isEmpty ? .message("Didn't catch that.") : .row(doItRow, text: text)
+    }
+
+    /// "yes", "approve orbit", "no" — an answer when the whole thing is one of the answer words, optionally followed
+    /// by which project.
+    static func answer(in spoken: String) -> (VoiceRoute.Answer, target: String?)? {
+        for (words, answer) in [(yesWords, VoiceRoute.Answer.allow), (noWords, .deny)] {
+            if words.contains(spoken) { return (answer, nil) }
+            for word in ["approve", "allow", "deny"] where spoken.hasPrefix(word + " ") {
+                let target = String(spoken.dropFirst(word.count + 1))
+                guard target.split(separator: " ").count <= 3 else { continue }
+                return (word == "deny" ? .deny : .allow, target)
+            }
+        }
+        return nil
+    }
+
+    static func decide(_ answer: (VoiceRoute.Answer, target: String?), spoken: String,
+                       pending: [PendingDecision]) -> VoiceRoute {
+        var candidates = pending
+        if let target = answer.target {
+            let key = target.replacingOccurrences(of: " ", with: "")
+            candidates = pending.filter { normalized($0.project).replacingOccurrences(of: " ", with: "").contains(key) }
+        }
+        guard !pending.isEmpty else { return .message("Nothing is waiting for an answer.") }
+        guard candidates.count == 1, let request = candidates.first else {
+            return .message(candidates.isEmpty ? "No request from that project is waiting."
+                                               : "\(candidates.count) requests are waiting. Say which project.")
+        }
+        // A bare "yes" doesn't pass something risky: you have to name it.
+        if answer.0 == .allow, answer.target == nil, isRisky(request) {
+            return .message("That one \(request.risk ?? "is risky"). Say “approve \(request.project)” or use Allow.")
+        }
+        return .decide(id: request.id, answer: answer.0)
+    }
+
+    static func isRisky(_ request: PendingDecision) -> Bool {
+        request.risk != nil || isRiskyCommand(request.summary)
+    }
+
+    /// Commands a bare spoken "yes" won't allow: deleting, pushing, discarding work, installing, administrator.
+    public static func isRiskyCommand(_ command: String) -> Bool {
+        let rules = [#"\brm\s"#, #"\bsudo\b"#, #"\bgit\s+push\b"#, #"\bgit\s+(reset\s+--hard|clean\b|checkout\s+--)"#,
+                     #"\b(brew|npm|pnpm|yarn|pip3?|gem|cargo)\s+(install|i|add|uninstall|remove)\b"#,
+                     #"\b(mkfs|dd\s+if=|diskutil\s+erase)"#, #"\bkillall\b"#, #"\bshutdown\b|\breboot\b"#]
+        let lowered = command.lowercased()
+        return rules.contains { lowered.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    /// Lowercased words without punctuation: "Yes." → "yes", "ChatGPT, add…" → "chatgpt add…".
+    static func normalized(_ text: String) -> String {
+        let kept = text.lowercased().map { $0.isLetter || $0.isNumber || $0 == "'" ? $0 : " " }
+        return String(kept).split(separator: " ").joined(separator: " ")
+    }
+
+    /// `text` without its first `count` words (and the punctuation after them).
+    static func dropping(prefixWords count: Int, from text: String) -> String {
+        var rest = Substring(text)
+        for _ in 0..<count {
+            rest = rest.drop { !($0.isLetter || $0.isNumber) }
+            rest = rest.drop { $0.isLetter || $0.isNumber || $0 == "'" }
+        }
+        let trimmed = rest.drop { !($0.isLetter || $0.isNumber || $0 == "\"" || $0 == "“" || $0 == "'") }
+        guard let first = trimmed.first else { return "" }
+        return first.uppercased() + trimmed.dropFirst()
+    }
+}
+
+/// The part of a reply worth saying out loud: no code, Markdown or links, and only its first sentences.
+public enum SpokenText {
+    public static func summary(_ text: String, sentences: Int = 2) -> String {
+        var text = text
+        // Fenced code blocks, then inline code, links (keep their text), bare URLs, Markdown marks.
+        let replacements: [(String, String)] = [
+            (#"```[\s\S]*?(```|$)"#, " "),
+            (#"`[^`\n]*`"#, " "),
+            (#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"),
+            (#"https?://\S+"#, " "),
+            (#"(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+"#, ""),
+            (#"[*_~]{1,3}"#, ""),
+            (#"\s*—\s*"#, ", "),
+            (#"\s+"#, " "),
+        ]
+        for (pattern, template) in replacements {
+            text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = ""
+        var count = 0
+        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { sentence, _, _, stop in
+            guard let sentence = sentence?.trimmingCharacters(in: .whitespaces), !sentence.isEmpty else { return }
+            result += (result.isEmpty ? "" : " ") + sentence
+            count += 1
+            if count >= sentences { stop = true }
+        }
+        return result
+    }
+}
+
+/// Snaps misheard names to ones NotchMan knows ("bus trucker" → "bus-tracker", "notch man" → "NotchMan"): every run of
+/// one to three spoken words is compared with each name, letters only, and replaced when it's within a small edit
+/// distance.
+public enum VocabularyFix {
+    public static func correct(_ text: String, names: [String]) -> String {
+        let keyed = names.compactMap { name -> (key: String, name: String)? in
+            let key = letters(name)
+            return key.count >= 5 ? (key, name) : nil
+        }
+        guard !keyed.isEmpty else { return text }
+        var words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        var index = 0
+        while index < words.count {
+            for length in stride(from: min(3, words.count - index), through: 1, by: -1) {
+                let window = words[index..<(index + length)]
+                let key = letters(window.joined())
+                guard key.count >= 5 else { continue }
+                let best = keyed.map { ($0, distance(key, $0.key)) }
+                    .filter { Double($0.1) <= Double($0.0.key.count) * 0.2 }
+                    .min { $0.1 < $1.1 }
+                guard let (match, _) = best else { continue }
+                // Leave a single ordinary word alone unless it's clearly the name ("tracker" stays "tracker").
+                if length == 1 && key != match.key && match.key.count < 8 { continue }
+                let trailing = String(window.last!.reversed().prefix { !($0.isLetter || $0.isNumber) }.reversed())
+                words.replaceSubrange(index..<(index + length), with: [match.name + trailing])
+                break
+            }
+            index += 1
+        }
+        return words.joined(separator: " ")
+    }
+
+    static func letters(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        guard !a.isEmpty else { return b.count }
+        guard !b.isEmpty else { return a.count }
+        var previous = Array(0...b.count)
+        for i in 1...a.count {
+            var current = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            previous = current
+        }
+        return previous[b.count]
+    }
+}

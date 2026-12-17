@@ -1,0 +1,99 @@
+import Foundation
+import Testing
+@testable import NotchKit
+
+@MainActor @Suite struct VoiceRoutingTests {
+    private func pending(_ id: String, project: String, summary: String = "osascript -e 'tell app \"Music\" to play'",
+                         risk: String? = nil) -> PendingDecision {
+        PendingDecision(id: id, action: "Run command", summary: summary, project: project, risk: risk) { _ in }
+    }
+
+    @Test func prefixesPickWhoHandlesIt() {
+        #expect(VoiceRouting.route("Hey chat, add a card to Trello", pending: [])
+                == .row(VoiceRouting.chatGPTRow, text: "Add a card to Trello"))
+        #expect(VoiceRouting.route("ChatGPT: what's on my board?", pending: [])
+                == .row(VoiceRouting.chatGPTRow, text: "What's on my board?"))
+        #expect(VoiceRouting.route("ask Claude why is the sky blue", pending: [])
+                == .row(VoiceRouting.askClaudeRow, text: "Why is the sky blue"))
+        #expect(VoiceRouting.route("Start an agent to fix the tests in NotchMan", pending: [])
+                == .row(VoiceRouting.agentRow, text: "Fix the tests in NotchMan"))
+    }
+
+    @Test func anythingElseIsDoIt() {
+        #expect(VoiceRouting.route("Turn on dark mode.", pending: []) == .row(VoiceRouting.doItRow, text: "Turn on dark mode."))
+        #expect(VoiceRouting.route("chatty people annoy me", pending: []) == .row(VoiceRouting.doItRow, text: "chatty people annoy me"),
+                "a prefix is whole words")
+        #expect(VoiceRouting.route("  ", pending: []) == .message("Didn't catch that."))
+        if case .message = VoiceRouting.route("hey chat", pending: []) {} else { Issue.record("a bare prefix asks for more") }
+    }
+
+    @Test func yesAndNoAnswerTheOneWaiting() {
+        let one = [pending("a", project: "orbit")]
+        #expect(VoiceRouting.route("Yes.", pending: one) == .decide(id: "a", answer: .allow))
+        #expect(VoiceRouting.route("go ahead", pending: one) == .decide(id: "a", answer: .allow))
+        #expect(VoiceRouting.route("Nope", pending: one) == .decide(id: "a", answer: .deny))
+        if case .message = VoiceRouting.route("yes", pending: []) {} else { Issue.record("nothing waiting") }
+    }
+
+    @Test func severalWaitingNeedAProject() {
+        let two = [pending("a", project: "orbit"), pending("b", project: "bus-tracker")]
+        if case .message = VoiceRouting.route("yes", pending: two) {} else { Issue.record("which one?") }
+        #expect(VoiceRouting.route("approve bus tracker", pending: two) == .decide(id: "b", answer: .allow))
+        #expect(VoiceRouting.route("deny orbit", pending: two) == .decide(id: "a", answer: .deny))
+    }
+
+    @Test func aBareYesDoesNotPassRiskyCommands() {
+        let risky = [pending("a", project: "orbit", summary: "git push origin main")]
+        if case .message = VoiceRouting.route("yes", pending: risky) {} else { Issue.record("bare yes must not allow a push") }
+        #expect(VoiceRouting.route("approve orbit", pending: risky) == .decide(id: "a", answer: .allow), "naming it is fine")
+        #expect(VoiceRouting.route("no", pending: risky) == .decide(id: "a", answer: .deny), "no is always fine")
+        let flagged = [pending("a", project: "orbit", summary: "ls", risk: "runs as administrator")]
+        if case .message = VoiceRouting.route("yes", pending: flagged) {} else { Issue.record("flagged risk") }
+    }
+
+    @Test func riskyCommands() {
+        for command in ["rm -rf build", "sudo pmset sleepnow", "git push", "git reset --hard", "brew install ffmpeg",
+                        "npm i -g x", "pip install requests"] {
+            #expect(VoiceRouting.isRiskyCommand(command), "\(command)")
+        }
+        for command in ["open -a Safari", "osascript -e 'set volume 5'", "shortcuts run Focus", "ls ~/Downloads"] {
+            #expect(!VoiceRouting.isRiskyCommand(command), "\(command)")
+        }
+    }
+}
+
+@Suite struct SpokenTextTests {
+    @Test func dropsCodeMarkdownAndLinks() {
+        let reply = """
+            ## Done
+            I turned on **dark mode** with `osascript`. See [the docs](https://example.com) for more.
+
+            ```bash
+            osascript -e 'tell app "System Events" to …'
+            ```
+            Anything else?
+            """
+        #expect(SpokenText.summary(reply) == "Done I turned on dark mode with . See the docs for more.")
+    }
+
+    @Test func keepsTheFirstSentences() {
+        #expect(SpokenText.summary("One. Two! Three? Four.") == "One. Two!")
+        #expect(SpokenText.summary("One. Two. Three.", sentences: 1) == "One.")
+        #expect(SpokenText.summary("") == "")
+    }
+}
+
+@Suite struct VocabularyFixTests {
+    @Test func snapsMisheardNames() {
+        let names = ["NotchMan", "bus-tracker", "JobManager", "Resumes"]
+        #expect(VocabularyFix.correct("open notch man", names: names) == "open NotchMan")
+        #expect(VocabularyFix.correct("approve bus trucker", names: names) == "approve bus-tracker")
+        #expect(VocabularyFix.correct("fix the job manager tests.", names: names) == "fix the JobManager tests.")
+    }
+
+    @Test func leavesOrdinaryWordsAlone() {
+        let names = ["NotchMan", "Resumes"]
+        #expect(VocabularyFix.correct("turn on dark mode", names: names) == "turn on dark mode")
+        #expect(VocabularyFix.correct("he resumed playing", names: names) == "he resumed playing")
+    }
+}
