@@ -10,15 +10,18 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - **Talk to the notch.** Hold ⌥Space, speak, let go. A tap still opens the command bar. What you say is transcribed
   on this Mac by Parakeet (a one-time download of about 500 MB, from Settings → General → Voice) and then:
   - "hey chat, …" or "ChatGPT, …" sends it in the ChatGPT tab (in your default ChatGPT project, if you set one), so
-    your ChatGPT connectors like Trello work, and its reply is read out when it lands.
+    your ChatGPT connectors like Trello work, and its reply is read out when it lands. A request that mentions
+    Trello (or another service listed in Settings → Voice) goes there too, without "hey chat".
   - "ask Claude …" answers in the bar; "start an agent to …" starts a Claude Code agent (still asks for Return).
   - "yes" / "no" answers the approval that's waiting. A bare "yes" never allows a risky command (deleting, pushing,
     installing, sudo); say "approve <project>" for those.
   - Anything else goes to **Do it**.
-  Replies to what you said are spoken (first sentence or two), with a voice you can pick in Settings.
+  Replies to what you said are spoken (first sentence or two) by Kokoro-82M on this Mac (a one-time download of
+  about 425 MB; the system voice speaks until it's ready), with a voice you can pick in Settings.
 - **Do it** (command bar, and the default for voice): Claude Code acts on your Mac with `open`, AppleScript and your
   Shortcuts. Opening things, running Shortcuts and read-only commands just run; anything else waits in the bar with
-  Allow, Always and Deny. It can't edit files. A request within five minutes of the last one continues it ("now
+  Allow, Always and Deny. It can't edit files, and it skips your skills and MCP connectors so it starts about a
+  second sooner. A request within five minutes of the last one continues it ("now
   make it louder").
 
 ### Changed

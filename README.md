@@ -147,13 +147,14 @@ when you let go, what you said is transcribed on this Mac and shown in the bar, 
 | You say | What happens |
 | --- | --- |
 | "hey chat, add call recruiter to my Trello To Do list" | Sent in the ChatGPT tab, in your default ChatGPT project if you set one, so your ChatGPT connectors (Trello and so on) can act. ChatGPT may ask you to confirm in the tab. Its reply is read out when it lands. |
+| "what's next on my coachbot Trello?" | Mentions a service ChatGPT is connected to (Settings → General → Voice → Send to ChatGPT when I mention; Trello by default), so it goes to ChatGPT the same way |
 | "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
 | "start an agent to fix the failing tests" | A Claude Code agent in your latest project; press Return to start it |
 | "yes", "go ahead", "no", "approve bus tracker" | Answers the approval that's waiting. A bare "yes" never allows a risky command; name the project instead. |
 | anything else: "turn on dark mode", "open my resume", "pause the music" | **Do it** |
 
-**Do it** runs Claude Code (`claude -p`, Sonnet by default) in your home folder with Bash and your MCP tools, and
-can't edit files. Opening apps, files and links, running your Shortcuts, and read-only commands run straight away.
+**Do it** runs Claude Code (`claude -p`, Sonnet by default) in your home folder with Bash, and can't edit files.
+It skips your skills, slash commands and MCP connectors, which saves about a second per request. Opening apps, files and links, running your Shortcuts, and read-only commands run straight away.
 Every other command (AppleScript, `defaults write`, …) waits in the bar with **Allow**, **Always** (remembered for
 that exact command) and **Deny**, or say "yes" / "no". A request within five minutes of the last one continues the
 same conversation. The prompt it reads is in Settings → Prompts.
@@ -161,8 +162,11 @@ same conversation. The prompt it reads is in Settings → Prompts.
 **Speech stays on your Mac.** Transcription is Parakeet TDT 0.6b v3 on the Neural Engine, through
 [FluidAudio](https://github.com/FluidInference/FluidAudio); the model downloads once (about 500 MB) from Settings →
 General → Voice, or the first time you hold the key. Misheard project and app names are snapped to the ones
-NotchMan knows ("bus trucker" → bus-tracker). Replies to what you said are spoken with the system voices (first
-sentence or two; pick a voice or turn it off in Settings). Esc stops listening or speaking.
+NotchMan knows ("bus trucker" → bus-tracker). Replies to what you said are spoken by
+[Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), also on this Mac (a one-time download of about 425 MB;
+the system voice speaks until it's ready), with the first sentence or two. Pick a voice (Heart, Bella, Michael,
+Adam), switch to the system voices, or turn speaking off in Settings. Esc stops listening or speaking. Both models
+load when NotchMan starts, so the first hold doesn't wait.
 
 ## System HUDs
 

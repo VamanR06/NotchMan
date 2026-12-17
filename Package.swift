@@ -11,9 +11,9 @@ let package = Package(
     dependencies: [
         // Terminal emulator for the in-notch Claude Code terminal (MIT).
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", .upToNextMinor(from: "1.20.0")),
-        // On-device speech to text: Parakeet on Core ML (Apache-2.0). No traits: ASR only, without its TTS,
-        // diarization or prebuilt text-normalization binary.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: []),
+        // On-device speech: Parakeet (speech to text) and Kokoro-82M (spoken replies) on Core ML (Apache-2.0).
+        // Only the TTS trait: no diarization or prebuilt text-normalization binary.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["TTS"]),
     ],
     targets: [
         // SDK that every notch app imports.

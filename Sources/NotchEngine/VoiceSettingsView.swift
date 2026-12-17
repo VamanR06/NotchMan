@@ -8,6 +8,9 @@ struct VoiceSettingsSection: View {
     @AppStorage(VoiceSettings.enabledKey) private var holdToTalk = true
     @AppStorage(Speaker.enabledKey) private var speakReplies = true
     @AppStorage(Speaker.voiceKey) private var speechVoice = ""
+    @AppStorage(Speaker.engineKey) private var speechEngine = "kokoro"
+    @AppStorage(KokoroVoice.voiceKey) private var kokoroVoice = "af_heart"
+    private let kokoro = KokoroVoice.shared
     /// `MacAssistant.modelKey` in the Agents app.
     @AppStorage("assistant.model") private var doItModel = "sonnet"
     @AppStorage(VoiceRouting.chatGPTTopicsKey) private var chatGPTTopics = VoiceRouting.defaultChatGPTTopics.joined(separator: ", ")
@@ -39,11 +42,28 @@ struct VoiceSettingsSection: View {
                 Text("Says the first sentence or two of the answer to something you said.")
             }
             if speakReplies {
-                Picker("Voice", selection: $speechVoice) {
-                    Text("Best installed").tag("")
-                    ForEach(voices, id: \.id) { voice in Text(voice.name).tag(voice.id) }
+                if KokoroVoice.isSupported {
+                    Picker(selection: $speechEngine) {
+                        Text("Kokoro (natural)").tag("kokoro")
+                        Text("System voices").tag("system")
+                    } label: {
+                        Text("Speech")
+                        Text("Kokoro-82M runs on this Mac (a one-time download of about 425 MB). Until it's ready, the system voice speaks.")
+                    }
                 }
-                .onChange(of: speechVoice) { _, _ in Speaker.shared.speak("This is how replies will sound.") }
+                if Speaker.usesKokoro {
+                    LabeledContent("Kokoro") { kokoroStatus }
+                    Picker("Voice", selection: $kokoroVoice) {
+                        ForEach(KokoroVoice.voices, id: \.id) { voice in Text(voice.name).tag(voice.id) }
+                    }
+                    .onChange(of: kokoroVoice) { _, _ in Speaker.shared.speak("This is how replies will sound.") }
+                } else {
+                    Picker("Voice", selection: $speechVoice) {
+                        Text("Best installed").tag("")
+                        ForEach(voices, id: \.id) { voice in Text(voice.name).tag(voice.id) }
+                    }
+                    .onChange(of: speechVoice) { _, _ in Speaker.shared.speak("This is how replies will sound.") }
+                }
             }
             Picker(selection: $doItModel) {
                 Text("Sonnet").tag("sonnet")
@@ -81,6 +101,25 @@ struct VoiceSettingsSection: View {
             } else {
                 Button("Download (about 500 MB)") { download() }
             }
+        }
+    }
+
+    @ViewBuilder private var kokoroStatus: some View {
+        switch kokoro.phase {
+        case .preparing:
+            HStack { ProgressView().controlSize(.small); Text(KokoroVoice.isDownloaded ? "Loading…" : "Downloading…") }
+        case .ready:
+            HStack {
+                Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Button("Remove") { Task { try? await kokoro.remove() } }
+            }
+        case .failed(let message):
+            HStack {
+                Text(message).foregroundStyle(.red).lineLimit(1).frame(maxWidth: 200)
+                Button("Try again") { Task { try? await kokoro.prepare() } }
+            }
+        case .notDownloaded:
+            Button(KokoroVoice.isDownloaded ? "Load" : "Download (about 425 MB)") { Task { try? await kokoro.prepare() } }
         }
     }
 

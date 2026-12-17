@@ -82,6 +82,10 @@ public final class NotchEngine {
         if VoiceSettings.isEnabled {
             Task {
                 if Transcriber.isDownloaded { try? await Transcriber.shared.prepare() }
+                // Kokoro downloads the first time (about 425 MB) once you're set up to talk.
+                if Speaker.isEnabled, Speaker.usesKokoro, Transcriber.isDownloaded {
+                    try? await KokoroVoice.shared.prepare()
+                }
             }
         }
         huds?.waitForAccessibility()
