@@ -55,17 +55,13 @@ public final class VoiceCapture {
         buffer.reset()
         let sink = buffer
         let maxSamples = Int(Self.sampleRate * Self.maxSeconds)
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] pcm, _ in
-            let samples = Self.convert(pcm, with: converter, to: target)
-            let rms = Self.rms(samples)
-            sink.append(samples, limit: maxSamples)
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                // Speech sits around 0.02–0.2 RMS; spread that over the meter, rising fast and falling slowly.
-                let scaled = min(1, sqrt(Double(rms)) * 2.2)
-                self.level = scaled > self.level ? scaled : self.level * 0.8 + scaled * 0.2
-            }
+        let tap = Self.tap(converter: converter, target: target, sink: sink, limit: maxSamples) { [weak self] rms in
+            guard let self else { return }
+            // Speech sits around 0.02–0.2 RMS; spread that over the meter, rising fast and falling slowly.
+            let scaled = min(1, sqrt(Double(rms)) * 2.2)
+            self.level = scaled > self.level ? scaled : self.level * 0.8 + scaled * 0.2
         }
+        input.installTap(onBus: 0, bufferSize: 2048, format: format, block: tap)
         engine.prepare()
         do {
             try engine.start()
@@ -92,6 +88,19 @@ public final class VoiceCapture {
         isRecording = false
         level = 0
         return buffer.take()
+    }
+
+    /// The tap block, made outside the main actor: AVAudioEngine calls it on its own audio queue, and a closure
+    /// written inside a main-actor method would be checked for the main actor there and crash.
+    nonisolated static func tap(converter: AVAudioConverter, target: AVAudioFormat, sink: SampleBuffer, limit: Int,
+                                level: @escaping @MainActor @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
+        nonisolated(unsafe) let converter = converter
+        return { pcm, _ in
+            let samples = convert(pcm, with: converter, to: target)
+            sink.append(samples, limit: limit)
+            let rms = rms(samples)
+            Task { @MainActor in level(rms) }
+        }
     }
 
     nonisolated static func convert(_ pcm: AVAudioPCMBuffer, with converter: AVAudioConverter,

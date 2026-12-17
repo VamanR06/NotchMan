@@ -11,6 +11,28 @@ import Testing
         #expect(buffer.take().isEmpty, "taking empties it")
     }
 
+    /// AVAudioEngine calls the tap on its own audio queue; a main-actor tap crashed there (1.8.0 before release).
+    @Test func theTapRunsOffTheMainActor() async throws {
+        let source = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1,
+                                                interleaved: false))
+        let target = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1,
+                                                interleaved: false))
+        let converter = try #require(AVAudioConverter(from: source, to: target))
+        let sink = SampleBuffer()
+        let tap = VoiceCapture.tap(converter: converter, target: target, sink: sink, limit: 100_000) { _ in }
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 4800))
+        pcm.frameLength = 4800
+        nonisolated(unsafe) let block = tap
+        nonisolated(unsafe) let buffer = pcm
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue(label: "audio").async {
+                for _ in 0..<3 { block(buffer, AVAudioTime(sampleTime: 0, atRate: 48_000)) }
+                done.resume()
+            }
+        }
+        #expect(sink.take().count > 3000)
+    }
+
     @Test func convertsToSixteenKilohertzMono() throws {
         let source = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2,
                                                 interleaved: false))
