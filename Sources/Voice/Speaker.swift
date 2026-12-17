@@ -54,3 +54,13 @@ public final class Speaker: NSObject {
             ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
     }
 }
+
+/// Settings → General → Voice.
+public enum VoiceSettings {
+    /// Hold the command bar shortcut to talk.
+    public static let enabledKey = "voice.holdToTalk"
+
+    public static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+    }
+}

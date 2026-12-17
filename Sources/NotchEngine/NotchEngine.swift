@@ -3,6 +3,7 @@ import os
 import SwiftUI
 import WebKit
 import NotchKit
+import Voice
 
 /// Owns the notch windows (one per display) and hosts the registered apps.
 @MainActor
@@ -35,6 +36,11 @@ public final class NotchEngine {
     private var observers: [NSObjectProtocol] = []
     private var notifications: NotificationRouter?
     private var hotKey: HotKey?
+    /// Tap ⌥Space for the bar, hold it to talk.
+    private var hold = HoldToTalk()
+    private var holdTimer: Task<Void, Never>?
+    private let capture = VoiceCapture()
+    private var talkTask: Task<Void, Never>?
     private var huds: SystemHUDs?
     private var dragTimer: Timer?
     /// The drag pasteboard's change count when the mouse button went down; a change means a new drag.
@@ -64,7 +70,10 @@ public final class NotchEngine {
 
         rebuildNotches()
         installMouseMonitors()
-        hotKey = HotKey { [weak self] in self?.toggleFromHotKey() }
+        hotKey = HotKey { [weak self] pressed in self?.hotKeyEvent(pressed: pressed) }
+        commandBar.capture = capture
+        commandBar.onCancelVoice = { [weak self] in self?.cancelTalking() }
+        NotchSpeech.shared.speak = { text in if Speaker.isEnabled { Speaker.shared.speak(text) } }
         hotKey?.update()
         MainThreadWatchdog.shared.start()
         huds = SystemHUDs { [weak self] transient in self?.showTransient(transient) }
@@ -513,17 +522,111 @@ public final class NotchEngine {
         switch Self.hotKeyAction(state: model.state, barShown: model.isCommandBarShown) {
         case .close:
             closeCommandBar(on: model)
-        case .addBar:
-            notch.panel.makeKey()
-            openCommandBar(on: model)
-        case .open:
+        case .addBar, .open:
+            showCommandBar(on: notch)
+        }
+    }
+
+    /// Opens the notch with the bar and the keyboard (or adds the bar to a notch you hovered open).
+    private func showCommandBar(on notch: ScreenNotch) {
+        let model = notch.model
+        if model.state == .collapsed {
             model.expand()
             model.barOpenedNotch = true
             NotchFocus.activateForTyping()
             notch.panel.makeKey()
             notch.panel.makeFirstResponder(notch.panel.contentView)
-            openCommandBar(on: model)
+        } else {
+            notch.panel.makeKey()
         }
+        openCommandBar(on: model)
+    }
+
+    // MARK: - Talking
+
+    /// The shortcut went down or up. With voice off it acts on the press, as it always has; with voice on, a tap
+    /// toggles the bar on release and a hold talks.
+    private func hotKeyEvent(pressed: Bool) {
+        guard VoiceSettings.isEnabled else {
+            if pressed { toggleFromHotKey() }
+            return
+        }
+        if pressed {
+            guard hold.press() else { return }
+            Speaker.shared.stop()
+            holdTimer?.cancel()
+            holdTimer = Task { [weak self, threshold = hold.threshold] in
+                try? await Task.sleep(for: threshold)
+                guard !Task.isCancelled, let self else { return }
+                if self.hold.held() == .startTalking { self.startTalking() }
+            }
+            return
+        }
+        holdTimer?.cancel()
+        switch hold.release() {
+        case .toggleBar: toggleFromHotKey()
+        case .finishTalking: finishTalking()
+        case .none, .startTalking: break
+        }
+    }
+
+    private func startTalking() {
+        guard let model = attentionTarget, let notch = notches.values.first(where: { $0.model === model }) else { return }
+        if !model.isCommandBarShown || model.state == .collapsed { showCommandBar(on: notch) }
+        let transcriber = Transcriber.shared
+        guard transcriber.isAvailable else {
+            commandBar.voice = .needsModel
+            return
+        }
+        talkTask?.cancel()
+        commandBar.startVoice()
+        Task { try? await transcriber.prepare() }  // loads it while you talk
+        talkTask = Task { [weak self] in
+            do {
+                try await self?.capture.start()
+            } catch {
+                self?.commandBar.voice = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func finishTalking() {
+        guard commandBar.voice == .listening else { return }
+        commandBar.voice = .transcribing
+        talkTask = Task { [weak self] in
+            guard let self else { return }
+            let samples = await self.capture.stop(tail: 0.3)
+            do {
+                let heard = try await Transcriber.shared.transcribe(samples)
+                guard !Task.isCancelled, self.commandBar.voice == .transcribing else { return }
+                guard !heard.isEmpty else {
+                    self.commandBar.voice = .failed("Didn't catch that. Hold ⌥Space while you talk.")
+                    return
+                }
+                let text = VocabularyFix.correct(heard, names: self.spokenNames())
+                self.commandBar.submitVoice(text, pending: PendingDecisions.shared.items)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.commandBar.voice = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Esc while listening or transcribing.
+    private func cancelTalking() {
+        talkTask?.cancel()
+        capture.cancel()
+        hold = HoldToTalk()
+        commandBar.voice = .idle
+    }
+
+    /// Names a misheard word is snapped to: projects, sessions, apps, shelf folders.
+    private func spokenNames() -> [String] {
+        let offered = commands(for: "")
+        var names = offered.items.map(\.title)
+        names += offered.items.compactMap { $0.subtitle?.components(separatedBy: " · ").first }
+        names += ["ChatGPT", "NotchMan", "Claude"]
+        return Array(Set(names.filter { !$0.contains(" ") || $0.count <= 24 }))
     }
 
     enum HotKeyAction: Equatable {
