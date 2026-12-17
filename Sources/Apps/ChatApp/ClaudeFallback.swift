@@ -87,6 +87,11 @@ extension ChatApp {
         let folder = ClaudeFallback.agentFolder(for: agentMonitor?.agents ?? [])
         let project = (folder as NSString).lastPathComponent
         return [
+            CommandItem(id: VoiceRouting.doItRow, title: "Do it: “\(text)”", subtitle: "Claude on your Mac · asks before changing anything",
+                        symbol: "wand.and.stars", kind: "Claude", answer: { [weak self] progress in
+                guard let self else { return "" }
+                return try await self.doIt(text, progress: progress)
+            }),
             CommandItem(id: "claude.ask", title: "Ask Claude: “\(text)”", subtitle: "Answered here · can read, can't change anything",
                         symbol: "sparkle", kind: "Claude", answer: { [weak self] progress in
                 guard let self else { return "" }
