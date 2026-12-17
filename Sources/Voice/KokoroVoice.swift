@@ -62,7 +62,8 @@ public final class KokoroVoice {
         phase = .preparing
         let folder = Self.folder
         let voice = Self.voice
-        let task = Task { () throws -> KokoroAneManager in
+        // Off the main thread: making the manager loads Core ML models synchronously.
+        let task = Task.detached { () throws -> KokoroAneManager in
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let manager = KokoroAneManager(defaultVoice: voice, directory: folder, version: .v3)
             try await manager.initialize(preloadVoices: [voice], prewarm: .stages)
@@ -90,9 +91,11 @@ public final class KokoroVoice {
         return try await manager.synthesizeDetailed(text: text, voice: voice).samples
     }
 
-    /// Says `text`; false if Kokoro isn't ready (the caller falls back to the system voice).
+    /// Says `text`; false if Kokoro isn't ready (the caller falls back to the system voice). `started` gets the audio's
+    /// length as it begins to play; `finished` is called when it has played to the end (not when stopped).
     @discardableResult
-    public func speak(_ text: String) -> Bool {
+    public func speak(_ text: String, started: @escaping @MainActor (Double) -> Void = { _ in },
+                      finished: @escaping @MainActor () -> Void = {}) -> Bool {
         guard manager != nil else { return false }
         stop()
         let turn = generation
@@ -101,9 +104,14 @@ public final class KokoroVoice {
             do {
                 let samples = try await self.synthesize(text)
                 guard turn == self.generation else { return }
-                try self.play(samples)
+                try self.play(samples) { [weak self] in
+                    guard let self, turn == self.generation else { return }
+                    finished()
+                }
+                started(Double(samples.count) / Double(KokoroAneConstants.sampleRate))
             } catch {
                 self.log.error("Kokoro couldn't speak: \(error.localizedDescription, privacy: .public)")
+                finished()
             }
         }
         return true
@@ -116,7 +124,7 @@ public final class KokoroVoice {
 
     public var isSpeaking: Bool { player.isPlaying }
 
-    private func play(_ samples: [Float]) throws {
+    private func play(_ samples: [Float], finished: @escaping @MainActor () -> Void) throws {
         guard !samples.isEmpty else { return }
         let format = try playbackFormat()
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
@@ -125,7 +133,10 @@ public final class KokoroVoice {
             buffer.floatChannelData![0].update(from: source.baseAddress!, count: samples.count)
         }
         if !engine.isRunning { try engine.start() }
-        player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+        player.scheduleBuffer(buffer, at: nil, options: .interrupts, completionCallbackType: .dataPlayedBack) { type in
+            guard type == .dataPlayedBack else { return }
+            Task { @MainActor in finished() }
+        }
         player.play()
     }
 

@@ -53,6 +53,8 @@ final class NotchViewModel {
     @ObservationIgnored var onWantsKeyboard: (() -> Void)?
     /// The notch closed after it had the keyboard; give it back.
     @ObservationIgnored var onCollapse: (() -> Void)?
+    /// The notch closed, however it closed (stops a reply being read out).
+    @ObservationIgnored var onClosed: (() -> Void)?
     /// The notch has the keyboard this opening (hovering, a click inside or the hotkey); the engine reports it through
     /// `keyboardTaken()` when the window becomes key.
     @ObservationIgnored private(set) var tookKeyboard = false
@@ -423,6 +425,7 @@ final class NotchViewModel {
     }
 
     func collapse() {
+        if state == .expanded { onClosed?() }
         attentionExpansion = false
         // Holds last for one opening: the next time, moving away closes the notch again until re-held.
         heldApps.removeAll()

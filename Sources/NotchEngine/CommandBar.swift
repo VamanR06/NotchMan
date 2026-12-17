@@ -48,7 +48,9 @@ final class CommandBarModel {
     /// Esc while listening or transcribing.
     @ObservationIgnored var onCancelVoice: () -> Void = {}
     /// The answer showing was asked for by voice, so it's said out loud when it's done.
-    @ObservationIgnored private var speaksAnswer = false
+    private(set) var speaksAnswer = false
+    /// A spoken request is running or its result is showing: the notch stays open for it (see `NotchEngine.commandRan`).
+    @ObservationIgnored private(set) var runningVoice = false
 
     var query = "" {
         didSet {
@@ -158,6 +160,14 @@ final class CommandBarModel {
 
     // MARK: Voice
 
+    static func title(of row: Row) -> String {
+        switch row {
+        case .action(let reading, let action): action.summary(reading.choices)
+        case .item(let item): item.title
+        case .askClaude(let text): "Ask Claude: “\(text)”"
+        }
+    }
+
     func startVoice() {
         notice = nil
         voice = .listening
@@ -182,10 +192,17 @@ final class CommandBarModel {
             selection = rows.firstIndex { $0.id == row.id } ?? 0
             speaksAnswer = true
             NotchSpeech.shared.speakNextChatReply = true
+            runningVoice = true
+            let title = Self.title(of: row)
             run(row)
+            runningVoice = false
             NotchSpeech.shared.speakNextChatReply = false
-            // A row that needs a second Return waits for it; others that don't answer in the bar are done.
-            if confirming == nil, answer == nil { speaksAnswer = false }
+            // A row that needs a second Return waits for it; one that answers in the bar shows it. Anything else ran
+            // somewhere else: say so here, and leave the notch open until you close it.
+            if confirming == nil, answer == nil {
+                speaksAnswer = false
+                notice = "Done: " + title
+            }
         }
     }
 
@@ -286,7 +303,7 @@ struct CommandBarView: View {
             }
 
             if let answer = bar.answer {
-                AnswerView(answer: answer, back: bar.closeAnswer)
+                AnswerView(answer: answer, spoken: bar.speaksAnswer, back: bar.closeAnswer)
             } else {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
@@ -336,7 +353,15 @@ struct CommandBarView: View {
 /// Claude's answer (or the error), with the question above it.
 private struct AnswerView: View {
     let answer: CommandBarModel.Answer
+    /// Asked by voice: the reply shows as it's spoken.
+    let spoken: Bool
     let back: () -> Void
+    private var speaker: Speaker { Speaker.shared }
+
+    /// The words being said, lit up as they're spoken (the rest dim), while the reply is read out.
+    private var showsSpokenWords: Bool {
+        spoken && answer.isDone && speaker.isSpeaking && !speaker.transcript.isEmpty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -344,12 +369,20 @@ private struct AnswerView: View {
                 Image(systemName: "sparkle").foregroundStyle(.orange)
                 Text(answer.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 Spacer()
+                if spoken && speaker.isSpeaking {
+                    Button { speaker.stop() } label: {
+                        Label("Stop", systemImage: "speaker.slash.fill").font(.system(size: 10))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+                }
                 Button("Back (Esc)", action: back).buttonStyle(.plain).font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.5))
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if let text = answer.text, !text.isEmpty {
+                    if showsSpokenWords {
+                        SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
+                    } else if let text = answer.text, !text.isEmpty, !(spoken && answer.isLoading) {
                         Text(text).textSelection(.enabled)
                     }
                     ForEach(PendingDecisions.shared.forCommandBar) { decision in
@@ -543,5 +576,22 @@ private struct DecisionChip: View {
                 .background(Capsule().fill(prominent ? Color.accentColor : .white.opacity(0.12)))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A reply being read out: the part already said is bright, the rest dim, so the words appear as they're spoken.
+private struct SpokenWords: View {
+    let text: String
+    let spoken: Int
+
+    var body: some View {
+        let cut = text.index(text.startIndex, offsetBy: min(max(spoken, 0), text.count))
+        var said = AttributedString(String(text[..<cut]))
+        said.foregroundColor = .white
+        var rest = AttributedString(String(text[cut...]))
+        rest.foregroundColor = .white.opacity(0.28)
+        return Text(said + rest)
+            .font(.system(size: 14, weight: .medium))
+            .animation(.easeOut(duration: 0.12), value: spoken)
     }
 }

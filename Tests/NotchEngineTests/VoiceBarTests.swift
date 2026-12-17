@@ -82,6 +82,18 @@ import NotchKit
         #expect(ran.ids.last == "do:turn on dark mode")
     }
 
+    @Test func somethingThatRanElsewhereSaysSoAndKeepsTheNotchOpen() {
+        let ran = Ran()
+        let bar = bar(ran)
+        var closedNotch = false
+        bar.onRun = { appID in if appID == nil && !bar.runningVoice { closedNotch = true } }
+        bar.submitVoice("hey chat what's new", pending: [])
+        #expect(ran.ids == ["chatgpt:What's new"])
+        #expect(!closedNotch, "a spoken request leaves the notch open")
+        #expect(bar.notice == "Done: ChatGPT: What's new")
+        #expect(!bar.runningVoice)
+    }
+
     @Test func startingAnAgentStillWaitsForReturn() {
         let ran = Ran()
         let bar = bar(ran)

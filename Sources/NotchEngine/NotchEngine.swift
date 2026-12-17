@@ -285,6 +285,11 @@ public final class NotchEngine {
                 model.keyboardLost()
             }
         })
+        // Closing the notch at any point stops the reply being read out (and talking, if you were).
+        model.onClosed = { [weak self] in
+            Speaker.shared.clear()
+            if self?.commandBar.voice == .listening || self?.commandBar.voice == .transcribing { self?.cancelTalking() }
+        }
         model.onCollapse = { [weak panel] in
             guard let panel, panel.isKeyWindow else { return }
             panel.makeFirstResponder(nil)
@@ -710,6 +715,8 @@ public final class NotchEngine {
     /// A command ran: show the app it belongs to, or close the notch (it opened something elsewhere).
     private func commandRan(revealing appID: String?) {
         guard let notch = notches.values.first(where: { $0.model.isCommandBarShown }) else { return }
+        // Something you said ran elsewhere (opened a file): the notch stays open to show it, until you close it.
+        if appID == nil, commandBar.runningVoice { return }
         if let appID {
             notch.model.userSelect(appID)
             notch.panel.makeFirstResponder(notch.panel.contentView)

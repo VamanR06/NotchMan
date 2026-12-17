@@ -51,7 +51,7 @@ public final class Transcriber {
                 self.phase = fraction >= 1 ? .loading : .downloading(fraction)
             }
         }
-        let task = Task { () throws -> AsrManager in
+        let task = Task.detached { () throws -> AsrManager in  // off the main thread: loading is slow
             let models = try await AsrModels.downloadAndLoad(version: Self.version) { progress in
                 report(progress.fractionCompleted)
             }
