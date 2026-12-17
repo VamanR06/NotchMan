@@ -33,7 +33,21 @@ public enum VoiceRouting {
     static let noWords: Set<String> = ["no", "nope", "nah", "deny", "deny it", "don't", "dont", "do not", "cancel",
                                        "stop", "reject", "no thanks"]
 
-    public static func route(_ transcript: String, pending: [PendingDecision]) -> VoiceRoute {
+    /// Settings → General → Voice: services your ChatGPT is connected to (its connectors). A request that mentions
+    /// one goes to ChatGPT without saying "hey chat" first.
+    public static let chatGPTTopicsKey = "voice.chatGPTTopics"
+    public static let defaultChatGPTTopics = ["Trello"]
+
+    public static var chatGPTTopics: [String] {
+        get {
+            guard let saved = UserDefaults.standard.string(forKey: chatGPTTopicsKey) else { return defaultChatGPTTopics }
+            return saved.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        set { UserDefaults.standard.set(newValue.joined(separator: ", "), forKey: chatGPTTopicsKey) }
+    }
+
+    public static func route(_ transcript: String, pending: [PendingDecision],
+                             chatGPTTopics: [String] = VoiceRouting.chatGPTTopics) -> VoiceRoute {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let spoken = normalized(text)
         if let answer = answer(in: spoken) {
@@ -42,6 +56,11 @@ public enum VoiceRouting {
         for (prefix, row) in prefixes where spoken == prefix || spoken.hasPrefix(prefix + " ") {
             let rest = dropping(prefixWords: prefix.split(separator: " ").count, from: text)
             return rest.isEmpty ? .message("Say what you want after “\(prefix)”.") : .row(row, text: rest)
+        }
+        // "what's next on my coachbot Trello?": that's ChatGPT's connector, not something Claude Code can see.
+        let words = " " + spoken + " "
+        if chatGPTTopics.contains(where: { words.contains(" " + normalized($0) + " ") }) {
+            return .row(chatGPTRow, text: text)
         }
         return text.isEmpty ? .message("Didn't catch that.") : .row(doItRow, text: text)
     }

@@ -1,4 +1,5 @@
 import AppKit
+import NotchKit
 import SwiftUI
 import Voice
 
@@ -9,6 +10,7 @@ struct VoiceSettingsSection: View {
     @AppStorage(Speaker.voiceKey) private var speechVoice = ""
     /// `MacAssistant.modelKey` in the Agents app.
     @AppStorage("assistant.model") private var doItModel = "sonnet"
+    @AppStorage(VoiceRouting.chatGPTTopicsKey) private var chatGPTTopics = VoiceRouting.defaultChatGPTTopics.joined(separator: ", ")
     @AppStorage(HotKey.defaultsKey) private var hotKey = HotKey.Preset.optionSpace.rawValue
     @State private var error: String?
     private let transcriber = Transcriber.shared
@@ -21,6 +23,10 @@ struct VoiceSettingsSection: View {
             Toggle(isOn: $holdToTalk) {
                 Text("Hold \(shortcut) to talk")
                 Text("Tap it for the command bar as usual; hold it, speak, and let go. “Turn on dark mode”, “hey chat, add a card to Trello”, “start an agent to fix the tests”, “yes”.")
+            }
+            TextField(text: $chatGPTTopics, prompt: Text("Trello")) {
+                Text("Send to ChatGPT when I mention")
+                Text("Services your ChatGPT has connectors for, separated by commas. Saying one sends the request to the ChatGPT tab, as “hey chat” does; Claude Code can't reach them.")
             }
             LabeledContent {
                 model

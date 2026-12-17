@@ -19,6 +19,17 @@ import Testing
                 == .row(VoiceRouting.agentRow, text: "Fix the tests in NotchMan"))
     }
 
+    @Test func mentioningAChatGPTConnectorGoesToChatGPT() {
+        #expect(VoiceRouting.route("Can you tell me what's next on my coachbot Trello?", pending: [], chatGPTTopics: ["Trello"])
+                == .row(VoiceRouting.chatGPTRow, text: "Can you tell me what's next on my coachbot Trello?"))
+        #expect(VoiceRouting.route("open my Trello board", pending: [], chatGPTTopics: ["Trello", "Linear"])
+                == .row(VoiceRouting.chatGPTRow, text: "open my Trello board"))
+        #expect(VoiceRouting.route("open my trellos", pending: [], chatGPTTopics: ["Trello"])
+                == .row(VoiceRouting.doItRow, text: "open my trellos"), "whole words only")
+        #expect(VoiceRouting.route("open my Trello board", pending: [], chatGPTTopics: [])
+                == .row(VoiceRouting.doItRow, text: "open my Trello board"))
+    }
+
     @Test func anythingElseIsDoIt() {
         #expect(VoiceRouting.route("Turn on dark mode.", pending: []) == .row(VoiceRouting.doItRow, text: "Turn on dark mode."))
         #expect(VoiceRouting.route("chatty people annoy me", pending: []) == .row(VoiceRouting.doItRow, text: "chatty people annoy me"),

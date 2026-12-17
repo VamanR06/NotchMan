@@ -625,7 +625,7 @@ public final class NotchEngine {
         let offered = commands(for: "")
         var names = offered.items.map(\.title)
         names += offered.items.compactMap { $0.subtitle?.components(separatedBy: " · ").first }
-        names += ["ChatGPT", "NotchMan", "Claude"]
+        names += ["ChatGPT", "NotchMan", "Claude"] + VoiceRouting.chatGPTTopics
         return Array(Set(names.filter { !$0.contains(" ") || $0.count <= 24 }))
     }
 
