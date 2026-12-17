@@ -99,14 +99,16 @@ public final class VoiceCapture {
         let ratio = format.sampleRate / pcm.format.sampleRate
         let capacity = AVAudioFrameCount(Double(pcm.frameLength) * ratio + 32)
         guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return [] }
-        var fed = false
+        // The input block runs synchronously inside `convert`; it hands over `pcm` once.
+        final class Fed: @unchecked Sendable { var done = false }
+        let fed = Fed()
         var error: NSError?
         converter.convert(to: out, error: &error) { _, status in
-            if fed {
+            if fed.done {
                 status.pointee = .noDataNow
                 return nil
             }
-            fed = true
+            fed.done = true
             status.pointee = .haveData
             return pcm
         }
