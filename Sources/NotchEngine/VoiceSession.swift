@@ -170,7 +170,9 @@ final class VoiceSession {
     // MARK: Follow-ups
 
     /// Where an answer to a question it asked goes: back to Do it (same conversation), or into the open chat.
-    enum FollowUp: Equatable { case doIt, chat(String) }
+    /// `doIt`: it asked you something, so what you say is the answer (straight back, "yes" included).
+    /// `conversation`: it answered; anything you add is a new request that carries on the same conversation.
+    enum FollowUp: Equatable { case doIt, conversation, chat(String) }
 
     private(set) var followUp: FollowUp?
     /// The question being answered, shown above the waveform while it listens.
@@ -218,6 +220,9 @@ final class VoiceSession {
             NotchSpeech.shared.speakNextChatReply = false
             phase = .idle
             present(.reveal("chat"))
+        case .conversation:
+            // Anything: the usual rules, and Do it picks up where it left off.
+            handle(text)
         case .doIt, nil:
             heard = text
             live = ""
@@ -266,6 +271,7 @@ final class VoiceSession {
                         self.present(.reveal("chat"))
                         return
                     }
+                    let wasHidden = self.inBackground
                     if self.inBackground {
                         // Out of sight: a short badge, and the reply read out; opening the notch shows it all.
                         self.inBackground = false
@@ -277,9 +283,9 @@ final class VoiceSession {
                         self.phase = .answered
                     }
                     if self.speaks { self.speak(text) }
-                    // It asked you something: listen for your answer once it's said it.
-                    if rowID == VoiceRouting.doItRow, Self.asks(text) {
-                        self.followUp = .doIt
+                    // Once it's said it, listen a moment for you to answer its question or carry on.
+                    if !wasHidden {
+                        self.followUp = rowID == VoiceRouting.doItRow && Self.asks(text) ? .doIt : .conversation
                         self.onFollowUp()
                     }
                 } catch {

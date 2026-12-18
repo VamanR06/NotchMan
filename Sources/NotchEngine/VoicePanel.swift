@@ -51,11 +51,19 @@ struct VoicePanel: View {
                     .textCase(.uppercase)
                     .tracking(0.8)
             }
-            Text(session.live.isEmpty ? (session.question.isEmpty ? "Go ahead…" : "Your answer…") : session.live)
+            Text(session.live.isEmpty ? placeholder : session.live)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(session.live.isEmpty ? .white.opacity(0.3) : .white)
                 .lineLimit(3)
                 .contentTransition(.interpolate)
+        }
+    }
+
+    private var placeholder: String {
+        switch session.followUp {
+        case .doIt, .chat: "Your answer…"
+        case .conversation: "Anything else?"
+        case nil: "Go ahead…"
         }
     }
 

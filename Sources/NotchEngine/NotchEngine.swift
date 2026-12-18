@@ -913,8 +913,10 @@ public final class NotchEngine {
             for _ in 0..<600 where Speaker.shared.isSpeaking {
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            guard let self, !Task.isCancelled, self.voice.followUp != nil, !self.hold.isDown,
+            guard let self, !Task.isCancelled, let followUp = self.voice.followUp, !self.hold.isDown,
                   !self.capture.isRecording, !self.utteranceOpen else { return }
+            // Only while you can see it: its panel is open (or, for a chat's question, the chat).
+            if case .chat = followUp {} else if self.voiceModel?.isVoiceShown != true { return }
             let listener = WakeListener.shared
             if !listener.isRunning {
                 do { try await listener.start() } catch { return }

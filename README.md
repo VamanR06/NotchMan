@@ -105,7 +105,8 @@ feature needs them:
 | **Automation** (Apple Events) | Controlling Spotify; reading your browser's current page to add a job or Autofill a form |
 | **Notifications** | Meeting, agent, timer, chat-reply and download alerts |
 | **Bluetooth** | Showing a HUD when headphones connect |
-| **Microphone** | Hearing you while you hold ⌥Space to talk |
+| **Microphone** | Hearing you while you hold ⌥Space to talk (or all the time, with Listen for "Scott" on) |
+| **Screen Recording** | Letting Do it see your screen when a request is about it |
 
 ## Keyboard
 
@@ -153,9 +154,14 @@ by themselves.
 - **Click outside** (or tap ⌥Space) just hides it: a task keeps going, and when it's done a badge beside the notch
   shows the result and it's read out. If it needs your OK on the way, the panel comes back.
 - **"Scott" or "hey Scott" while it's talking** stops it and listens. "Scott, stop" just stops it.
-- **When it asks you something** ("Which card, Deploy or Sentry?"), it listens for your answer as soon as it's
-  done asking, with the question still on screen, and your answer goes straight back to it (Do it carries on; a
-  ChatGPT question gets your answer in the same conversation). Say nothing for a few seconds and it stops.
+- **After every answer it listens for a few seconds** ("Anything else?"), so you can just keep talking. If it
+  asked you something ("Which card, Deploy or Sentry?"), what you say goes straight back as the answer (a ChatGPT
+  question gets it in the same conversation); otherwise it's a new request that carries on the same conversation.
+  Say nothing and it stops listening, leaving the answer up.
+- **It can see your screen when it needs to.** Ask about "the problem on my screen", "this error", "what I'm
+  looking at", and it takes a screenshot of the display your mouse is on first; for anything else it can take one
+  itself if it decides it needs to. Screenshots go to a private temporary folder, are sent to Claude only with that
+  request, and are deleted when it's done. macOS asks once for Screen Recording.
 
 What you said is transcribed on this Mac, then handled by the fastest thing that can:
 

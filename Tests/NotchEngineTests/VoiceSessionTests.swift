@@ -119,7 +119,19 @@ import Testing
         for _ in 0..<100 where session.reply.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         #expect(asked == ["move the top card to doing", "yes the first one"], "the answer isn't routed as a yes")
         #expect(session.reply == "Moved Deploy to Doing.")
-        #expect(session.followUp == nil)
+        #expect(session.followUp == .conversation, "an answer that isn't a question: carry on if you like")
+        #expect(listened == 2)
+    }
+
+    @Test func carryingOnAfterAnAnswerGoesThroughTheRules() async throws {
+        let log = Log()
+        let session = session(log, apps: apps)
+        session.handle("turn on dark mode")
+        for _ in 0..<100 where session.phase != .answered { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.followUp == .conversation)
+        session.listenForFollowUp()
+        session.answerFollowUp("open Spotify")
+        #expect(log.ran.last == "open:Spotify", "a new request, handled the usual way")
     }
 
     @Test func noAnswerKeepsShowingTheQuestion() {

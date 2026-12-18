@@ -45,8 +45,9 @@ final class MacAssistant {
     // MARK: Arguments
 
     static func arguments(request: String, frontmostApp: String?, session: (id: String, resumes: Bool), model: String,
-                          token: String, port: UInt16 = HookServer.port) -> [String] {
-        var arguments = ["-p", prompt.render(["app": frontmostApp.map { "The user is in \($0)." } ?? "", "request": request]),
+                          token: String, port: UInt16 = HookServer.port, screen: String = "") -> [String] {
+        var arguments = ["-p", prompt.render(["app": frontmostApp.map { "The user is in \($0)." } ?? "", "request": request,
+                                              "screen": screen]),
                          "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                          "--model", model, "--max-turns", "12",
                          // Only the built-in tools it uses, and none of your skills or slash commands (they slow its
@@ -55,6 +56,7 @@ final class MacAssistant {
                          "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections",
                          "--allowedTools", "Read,Glob,Grep,WebSearch,WebFetch",
                          "--disallowedTools", "Edit,Write,MultiEdit,NotebookEdit",
+                         "--add-dir", ScreenLook.folder.path,
                          "--settings", gateSettings(token: token, port: port)]
         arguments += session.resumes ? ["--resume", session.id] : ["--session-id", session.id]
         return arguments
@@ -131,7 +133,9 @@ final class MacAssistant {
         id: "chat.macAssistant", group: "Command bar", title: "Doing it on your Mac",
         detail: "When you ask NotchMan to do something (Do it, or speaking to the notch), this is what Claude reads.",
         placeholders: [.init("request", "what you asked"),
-                       .init("app", "\"The user is in Safari.\" (empty when unknown)", required: false)],
+                       .init("app", "\"The user is in Safari.\" (empty when unknown)", required: false),
+                       .init("screen", "how to see the user's screen (a screenshot already taken, or the command)",
+                             required: false)],
         defaultText: """
             You're NotchMan's assistant, acting on the user's Mac for a request typed or spoken into the notch. Do it \
             with the Bash tool: prefer `open` (apps, files, URLs), `osascript` (AppleScript for apps and System \
@@ -147,6 +151,7 @@ final class MacAssistant {
             question only if you can't go on without one. No Markdown, no em dashes. Spoken requests can be \
             misheard, so read them charitably.
             {app}
+            {screen}
 
             Request: {request}
             """)
@@ -158,9 +163,25 @@ extension ChatApp {
         guard let path = await agentMonitor.claudePath() else { throw Shell.ShellError.failed("Claude Code (claude) wasn't found.") }
         let front = IntentContext.current().frontmostApp
         let session = macAssistant.session()
+        let screen: String
+        if ScreenLook.mentionsScreen(request), let shot = await ScreenLook.capture() {
+            progress("Looking at your screen")
+            screen = "A screenshot of the user's screen, taken just now, is at \(shot.path). Read it first: the request "
+                + "is about what's on it."
+        } else {
+            try? FileManager.default.createDirectory(at: ScreenLook.folder, withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+            let file = ScreenLook.folder.appending(path: "screen.png").path
+            screen = "If you need to see the user's screen, run `screencapture "
+                + "\(ScreenLook.command(display: ScreenLook.cursorDisplayNumber(), to: URL(fileURLWithPath: file)).joined(separator: " "))` "
+                + "then Read \(file). Don't ask the user to read or paste what's on their screen."
+        }
         let arguments = MacAssistant.arguments(request: request, frontmostApp: front, session: session,
-                                               model: MacAssistant.model, token: HookServer.shared.token)
-        defer { clearAssistantWaits() }
+                                               model: MacAssistant.model, token: HookServer.shared.token, screen: screen)
+        defer {
+            clearAssistantWaits()
+            ScreenLook.clean()
+        }
         do {
             // While it works, `progress` gets one short line about what it's doing ("Opening trello.com"), not its
             // running commentary; the answer is only the final reply.
@@ -187,7 +208,8 @@ extension ChatApp {
             return .json(MacAssistant.gateOutput(allow: false, reason: "Not a NotchMan request."))
         }
         let key = MacAssistant.alwaysKey(tool: request.toolName, summary: request.summary)
-        if (request.toolName == "Bash" && MacAssistant.runsWithoutAsking(request.summary))
+        if (request.toolName == "Bash" && (MacAssistant.runsWithoutAsking(request.summary)
+                                           || ScreenLook.isScreenshot(request.summary)))
             || MacAssistant.connectorToolOnlyReads(request.toolName)
             || MacAssistant.alwaysAllowed.contains(key) {
             return .json(MacAssistant.gateOutput(allow: true, reason: "Allowed by NotchMan."))

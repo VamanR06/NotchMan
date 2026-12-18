@@ -22,6 +22,8 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>NotchMan controls Spotify to show and control what's playing, reads your browser's current page to add it as a job, and controls the apps you ask it to (Do it).</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>NotchMan takes a screenshot when you ask about what's on your screen, so Claude can see it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>NotchMan listens while you hold ⌥Space so you can talk to it. What you say is transcribed on this Mac.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
