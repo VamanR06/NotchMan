@@ -34,7 +34,14 @@ struct VoicePanel: View {
 
     /// The waveform, and what you've said so far.
     private var listening: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            if !session.question.isEmpty {
+                // Answering its question: the question stays in view.
+                Text(SpokenText.summary(session.question, sentences: 2))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(2)
+            }
             HStack(spacing: 10) {
                 Waveform(level: session.phase == .listening ? session.level() : 0.06,
                          tint: session.phase == .listening ? .accentColor : .white.opacity(0.5))
@@ -44,7 +51,7 @@ struct VoicePanel: View {
                     .textCase(.uppercase)
                     .tracking(0.8)
             }
-            Text(session.live.isEmpty ? "Go ahead…" : session.live)
+            Text(session.live.isEmpty ? (session.question.isEmpty ? "Go ahead…" : "Your answer…") : session.live)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(session.live.isEmpty ? .white.opacity(0.3) : .white)
                 .lineLimit(3)

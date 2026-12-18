@@ -30,6 +30,10 @@ public enum VoiceRouting {
         ("hey claude", askClaudeRow), ("ask claude", askClaudeRow),
     ]
 
+    /// Ways of saying "in ChatGPT" in the middle of a request.
+    static let chatGPTMentions = ["chatgpt", "chat gpt", "on chat", "in chat", "from chat", "my chats", "on gpt",
+                                  "in gpt"]
+
     static let yesWords: Set<String> = ["yes", "yeah", "yep", "yup", "allow", "approve", "approved", "sure", "ok", "okay",
                                         "go ahead", "do it", "allow it", "approve it", "yes please", "go for it"]
     static let noWords: Set<String> = ["no", "nope", "nah", "deny", "deny it", "don't", "dont", "do not", "cancel",
@@ -60,8 +64,12 @@ public enum VoiceRouting {
             let rest = dropping(prefixWords: prefix.split(separator: " ").count, from: text)
             return rest.isEmpty ? .message("Say what you want after “\(prefix)”.") : .row(row, text: rest)
         }
-        // A service only ChatGPT is connected to (Settings → Voice): it goes there.
+        // ChatGPT named anywhere ("find the resume I made on chat", "what did ChatGPT say about…"): it goes there.
         let words = " " + spoken + " "
+        if chatGPTMentions.contains(where: { words.contains(" " + $0 + " ") }) {
+            return .row(chatGPTRow, text: text)
+        }
+        // A service only ChatGPT is connected to (Settings → Voice): it goes there.
         if chatGPTTopics.contains(where: { words.contains(" " + normalized($0) + " ") }) {
             return .row(chatGPTRow, text: text)
         }

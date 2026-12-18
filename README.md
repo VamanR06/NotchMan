@@ -153,6 +153,9 @@ by themselves.
 - **Click outside** (or tap ⌥Space) just hides it: a task keeps going, and when it's done a badge beside the notch
   shows the result and it's read out. If it needs your OK on the way, the panel comes back.
 - **"Scott" or "hey Scott" while it's talking** stops it and listens. "Scott, stop" just stops it.
+- **When it asks you something** ("Which card, Deploy or Sentry?"), it listens for your answer as soon as it's
+  done asking, with the question still on screen, and your answer goes straight back to it (Do it carries on; a
+  ChatGPT question gets your answer in the same conversation). Say nothing for a few seconds and it stops.
 
 What you said is transcribed on this Mac, then handled by the fastest thing that can:
 
@@ -160,6 +163,7 @@ What you said is transcribed on this Mac, then handled by the fastest thing that
 | --- | --- |
 | "open Spotify", "switch to Chrome", "quit Slack" | Instantly, no AI: matched against the apps on this Mac (VS Code, Chrome and other nicknames work) |
 | "hey chat, add call recruiter to my Trello To Do list" | Sent in the ChatGPT tab, in your default ChatGPT project if you set one, so your ChatGPT connectors (Trello and so on) can act. ChatGPT may ask you to confirm in the tab. Its reply is read out when it lands. |
+| "find the resume I made on chat", "what did ChatGPT say about my essay" | ChatGPT named anywhere: a conversation it names (by its title in your Chats list) opens in the ChatGPT tab; otherwise it's asked there. Do it also hands back anything that's really about your ChatGPT history. |
 | "what's next on my coachbot Trello?" | **Do it**, through your claude.ai Trello connector (see below) |
 | "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
 | "start an agent to fix the failing tests" | A Claude Code agent in your latest project, which asks before every edit and command |

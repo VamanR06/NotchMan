@@ -12,7 +12,10 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   still opens the command bar. The notch opens small with a Listening waveform and your words as you say them;
   then one status line while it works ("Reading Trello"), then the reply, lighting up as it's spoken. Esc cancels;
   a click outside hides it and lets a task finish (a badge and the spoken reply say when it's done). "Scott" while
-  it's talking interrupts it and listens. What you say is transcribed on this Mac by Parakeet (a one-time download of about 500 MB) and then:
+  it's talking interrupts it and listens. When a reply asks you something, it listens for your answer and sends
+  it straight back (Do it or the same ChatGPT conversation). ChatGPT named anywhere in a request ("the resume I
+  made on chat") opens that conversation by its title, or asks ChatGPT; Do it hands back requests about your
+  ChatGPT history. What you say is transcribed on this Mac by Parakeet (a one-time download of about 500 MB) and then:
   - "open Spotify", "quit Slack": instantly, matched against your installed apps (apps are in the command bar now
     too).
   - "hey chat, …" or "ChatGPT, …" sends it in the ChatGPT tab (in your default ChatGPT project, if you set one), so

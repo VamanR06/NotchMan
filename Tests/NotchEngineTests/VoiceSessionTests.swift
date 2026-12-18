@@ -94,6 +94,45 @@ import Testing
         #expect(session.reply == "Moved it to Doing.")
     }
 
+    @Test func aQuestionBackIsAnsweredByVoiceAndGoesBackToDoIt() async throws {
+        let log = Log()
+        let session = session(log)
+        var answers = ["Which card do you mean, Deploy or Sentry?", "Moved Deploy to Doing."]
+        var asked: [String] = []
+        session.commands = { text in
+            NotchCommands(fallbacks: [CommandItem(id: VoiceRouting.doItRow, title: "Do it", symbol: "wand.and.stars",
+                                                  kind: "Claude", answer: { _ in
+                asked.append(text)
+                return answers.removeFirst()
+            })])
+        }
+        var listened = 0
+        session.onFollowUp = { listened += 1 }
+        session.handle("move the top card to doing")
+        for _ in 0..<100 where session.phase != .answered { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.followUp == .doIt)
+        #expect(listened == 1, "it listens for the answer")
+        session.listenForFollowUp()
+        #expect(session.phase == .listening)
+        #expect(session.question == "Which card do you mean, Deploy or Sentry?")
+        session.answerFollowUp("yes the first one")
+        for _ in 0..<100 where session.reply.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(asked == ["move the top card to doing", "yes the first one"], "the answer isn't routed as a yes")
+        #expect(session.reply == "Moved Deploy to Doing.")
+        #expect(session.followUp == nil)
+    }
+
+    @Test func noAnswerKeepsShowingTheQuestion() {
+        let session = session(Log())
+        session.show(result: "Which list?")
+        session.chatAsked(service: "chatgpt", "Which list?")
+        session.listenForFollowUp()
+        session.stopWaitingForFollowUp()
+        #expect(session.phase == .answered)
+        #expect(session.reply == "Which list?")
+        #expect(session.followUp == nil)
+    }
+
     @Test func aChatGoesToItsTab() {
         let log = Log()
         let session = session(log)

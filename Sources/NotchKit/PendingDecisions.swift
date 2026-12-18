@@ -56,6 +56,10 @@ public final class NotchSpeech {
     public var speak: ((String) -> Void)?
     /// The next chat sent in a ChatGPT or Claude tab came from your voice: read its reply out when it lands.
     public var speakNextChatReply = false
+    /// A spoken request is running (a chat it starts has its reply read out too).
+    public var voiceTaskRunning = false
+    /// A reply read out from a chat tab asked you something: listen for the answer (the service's id).
+    public var onChatFollowUp: ((String) -> Void)?
     public init() {}
 
     /// Speaks the first sentences of `reply`, if spoken replies are on.

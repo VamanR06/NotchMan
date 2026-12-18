@@ -71,6 +71,8 @@ final class VoiceSession {
 
     func startListening() {
         cancel()
+        followUp = nil
+        question = ""
         heard = ""
         reply = ""
         live = ""
@@ -102,6 +104,8 @@ final class VoiceSession {
         proposal = nil
         inBackground = false
         unseenResult = false
+        followUp = nil
+        question = ""
         phase = .idle
     }
 
@@ -163,6 +167,65 @@ final class VoiceSession {
         }
     }
 
+    // MARK: Follow-ups
+
+    /// Where an answer to a question it asked goes: back to Do it (same conversation), or into the open chat.
+    enum FollowUp: Equatable { case doIt, chat(String) }
+
+    private(set) var followUp: FollowUp?
+    /// The question being answered, shown above the waveform while it listens.
+    private(set) var question = ""
+    /// A reply asked something: the engine listens once it's been said.
+    @ObservationIgnored var onFollowUp: () -> Void = {}
+
+    /// A reply that ends by asking you something.
+    static func asks(_ reply: String) -> Bool {
+        reply.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?")
+    }
+
+    /// A chat tab's reply asked something (`text` is what was read out).
+    func chatAsked(service: String, _ text: String) {
+        followUp = .chat(service)
+        reply = text
+    }
+
+    /// Listening for the answer to `reply`.
+    func listenForFollowUp() {
+        question = reply
+        live = ""
+        phase = .listening
+    }
+
+    /// No answer came: back to showing the question.
+    func stopWaitingForFollowUp() {
+        followUp = nil
+        guard phase == .listening else { return }
+        reply = question
+        phase = .answered
+    }
+
+    /// Your answer: straight to whoever asked (not through the rules; "yes" or "the first one" are answers here).
+    func answerFollowUp(_ text: String) {
+        let target = followUp
+        followUp = nil
+        question = ""
+        switch target {
+        case .chat(let service):
+            heard = text
+            reply = ""
+            NotchSpeech.shared.speakNextChatReply = true
+            AskAI.shared.send(text, service: service, submit: true, here: true)
+            NotchSpeech.shared.speakNextChatReply = false
+            phase = .idle
+            present(.reveal("chat"))
+        case .doIt, nil:
+            heard = text
+            live = ""
+            reply = ""
+            run(rowID: VoiceRouting.doItRow, text)
+        }
+    }
+
     /// A short result shown in the open panel (instead of a badge beside the closed notch).
     func show(result: String, symbol: String? = nil) {
         reply = result
@@ -188,7 +251,9 @@ final class VoiceSession {
             status = rowID == VoiceRouting.doItRow ? "Thinking" : ""
             present(.panel)
             let showsStatus = rowID == VoiceRouting.doItRow
+            NotchSpeech.shared.voiceTaskRunning = true
             task = Task { [weak self] in
+                defer { NotchSpeech.shared.voiceTaskRunning = false }
                 do {
                     let text = try await produce { partial in
                         if showsStatus { self?.status = partial } else { self?.reply = partial }
@@ -196,6 +261,11 @@ final class VoiceSession {
                     guard !Task.isCancelled, let self else { return }
                     self.reply = text
                     self.phase = .answered
+                    // It handed off to a chat tab (a ChatGPT conversation): that's on screen now.
+                    if text.hasPrefix("Opened “") || text == "Asked ChatGPT." {
+                        self.present(.reveal("chat"))
+                        return
+                    }
                     if self.inBackground {
                         // Out of sight: a short badge, and the reply read out; opening the notch shows it all.
                         self.inBackground = false
@@ -207,6 +277,11 @@ final class VoiceSession {
                         self.phase = .answered
                     }
                     if self.speaks { self.speak(text) }
+                    // It asked you something: listen for your answer once it's said it.
+                    if rowID == VoiceRouting.doItRow, Self.asks(text) {
+                        self.followUp = .doIt
+                        self.onFollowUp()
+                    }
                 } catch {
                     guard !Task.isCancelled else { return }
                     self?.phase = .failed(error.localizedDescription)

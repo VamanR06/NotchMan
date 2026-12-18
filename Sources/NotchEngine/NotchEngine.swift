@@ -99,6 +99,12 @@ public final class NotchEngine {
         WakeListener.shared.onPhrase = { [weak self] id, samples in self?.wakePhrase(id, samples) }
         WakeListener.shared.onPartial = { [weak self] id, samples in self?.wakePartial(id, samples) }
         WakeListener.shared.onStart = { [weak self] id in self?.wakeStart(id) }
+        voice.onFollowUp = { [weak self] in self?.listenForFollowUp() }
+        NotchSpeech.shared.onChatFollowUp = { [weak self] service in
+            guard let self else { return }
+            self.voice.chatAsked(service: service, Speaker.shared.transcript)
+            self.listenForFollowUp()
+        }
         updateWakeListener()
         watchDecisionsForBackgroundTask()
         watchBackgroundTask()
@@ -362,6 +368,8 @@ public final class NotchEngine {
         guard let app = apps.first(where: { $0.id == appID }) else { return }
         if reveal, let model = attentionTarget {
             model.select(appID)
+            // An app showing something (a ChatGPT conversation a spoken request opened) takes over the voice panel.
+            model.isVoiceShown = false
             if model.state == .collapsed { model.expand() }
         }
         app.receive(message)
@@ -892,6 +900,40 @@ public final class NotchEngine {
         [a, b].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// Listening for the answer to a question it asked.
+    private var followUpListening = false
+    /// The always-on listener was started just for that (Listen for "Scott" is off).
+    private var startedForFollowUp = false
+    private var followUpTask: Task<Void, Never>?
+
+    /// A reply asked you something: once it's done saying it, listen (no wake word, no key) for your answer.
+    private func listenForFollowUp() {
+        followUpTask?.cancel()
+        followUpTask = Task { [weak self] in
+            for _ in 0..<600 where Speaker.shared.isSpeaking {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self, !Task.isCancelled, self.voice.followUp != nil, !self.hold.isDown,
+                  !self.capture.isRecording, !self.utteranceOpen else { return }
+            let listener = WakeListener.shared
+            if !listener.isRunning {
+                do { try await listener.start() } catch { return }
+                self.startedForFollowUp = true
+            }
+            guard self.voice.followUp != nil else { return }
+            self.voiceModel = self.voiceModel ?? self.attentionTarget
+            self.voice.listenForFollowUp()
+            self.voice.level = { listener.level }
+            self.presentVoice(.panel)
+            self.utteranceOpen = true
+            self.utterance = ""
+            self.utterancePhraseID = nil
+            self.wakePhraseID = nil
+            self.followUpListening = true
+            self.waitForMore()
+        }
+    }
+
     /// "Scott" heard: quiet, open the notch listening, and start a request.
     private func openUtterance(phrase id: Int?) {
         Self.log.notice("Wake: heard the wake word (phrase \(id.map(String.init) ?? "final", privacy: .public))")
@@ -923,13 +965,26 @@ public final class NotchEngine {
     private func finishUtterance() {
         let request = utterance
         Self.log.notice("Wake: request done, \(request.count) characters")
+        let answering = followUpListening
         endWakeListening()
+        if answering {
+            // An answer to the question it asked (nothing said: keep showing the question).
+            if request.isEmpty { return voice.stopWaitingForFollowUp() }
+            voice.live = request
+            return voice.answerFollowUp(VocabularyFix.correct(request, names: spokenNames()))
+        }
         if request.isEmpty || WakeWord.isStop(request) { return stopVoice() }
         voice.live = request
         handleHeard(request)
     }
 
     private func endWakeListening() {
+        followUpListening = false
+        if startedForFollowUp {
+            // It was only on for the follow-up.
+            startedForFollowUp = false
+            if !WakeWord.isEnabled { WakeListener.shared.stop() }
+        }
         wakeArmed?.cancel()
         wakeArmed = nil
         utteranceOpen = false
@@ -950,6 +1005,7 @@ public final class NotchEngine {
 
     /// Stops listening and whatever the spoken request was doing (Esc).
     private func cancelTalking() {
+        followUpTask?.cancel()
         endWakeListening()
         liveTask?.cancel()
         talkTask?.cancel()

@@ -15,6 +15,8 @@ final class MacAssistant {
     var waitingIDs: Set<String> = []
 
     static let gatePath = "/assistant-gate"
+    /// What Do it replies when a request is ChatGPT's (see the prompt).
+    static let handOffMarker = "HANDOFF_CHATGPT"
     static let followUpWindow: TimeInterval = 5 * 60
     static let modelKey = "assistant.model"
     static let alwaysKey = "assistant.alwaysAllowed"
@@ -135,6 +137,8 @@ final class MacAssistant {
             with the Bash tool: prefer `open` (apps, files, URLs), `osascript` (AppleScript for apps and System \
             Events, e.g. dark mode, volume, Music), and `shortcuts run` (the user's Shortcuts). For the user's \
             online services (Trello, Notion, Google Drive and others), use their MCP tools rather than the browser. \
+            If the request is about something in the user's ChatGPT (a chat, document or answer they made there, \
+            or ChatGPT's memory of them), don't search for it: reply with exactly HANDOFF_CHATGPT and nothing else. \
             Commands and changes may need the user's approval; if one is \
             denied, don't retry it another way. You can't edit files. If it's a question, just answer it.
             When done, reply in one or two short plain sentences saying what you did or found, no Markdown, no em \
@@ -163,6 +167,8 @@ extension ChatApp {
                 Task { @MainActor in progress(status) }
             }
             let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            // It's ChatGPT's to answer: open the conversation, or ask there.
+            if trimmed.contains(MacAssistant.handOffMarker) { return handToChatGPT(request) }
             return trimmed.isEmpty ? "Done." : trimmed
         } catch {
             // A conversation that failed to resume (expired, deleted) starts fresh next time.

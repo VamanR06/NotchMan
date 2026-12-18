@@ -98,10 +98,12 @@ public extension NotchMessage {
                         duration: payload["duration"].flatMap(Double.init))
     }
 
-    static func chatPrompt(_ text: String, service: String = "chatgpt", url: String? = nil, submit: Bool = false) -> NotchMessage {
+    static func chatPrompt(_ text: String, service: String = "chatgpt", url: String? = nil, submit: Bool = false,
+                           here: Bool = false) -> NotchMessage {
         var payload = ["text": text, "service": service]
         payload["url"] = url
         if submit { payload["submit"] = "1" }
+        if here { payload["here"] = "1" }
         return NotchMessage(name: chatPromptName, payload: payload)
     }
 }

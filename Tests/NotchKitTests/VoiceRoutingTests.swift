@@ -30,6 +30,15 @@ import Testing
                 == .row(VoiceRouting.doItRow, text: "what's on my Trello board"))
     }
 
+    @Test func chatGPTNamedAnywhereGoesThere() {
+        #expect(VoiceRouting.route("Find the resume I made on chat", pending: [])
+                == .row(VoiceRouting.chatGPTRow, text: "Find the resume I made on chat"))
+        #expect(VoiceRouting.route("what did ChatGPT say about my essay", pending: [])
+                == .row(VoiceRouting.chatGPTRow, text: "what did ChatGPT say about my essay"))
+        #expect(VoiceRouting.route("chat with mom on facetime", pending: [])
+                == .row(VoiceRouting.doItRow, text: "chat with mom on facetime"), "just the word chat isn't ChatGPT")
+    }
+
     @Test func openAndQuitApps() {
         #expect(VoiceRouting.route("Open Spotify.", pending: []) == .app(name: "spotify", open: true, text: "Open Spotify."))
         #expect(VoiceRouting.route("launch the VS Code app", pending: [])

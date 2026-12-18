@@ -104,9 +104,9 @@ extension ChatApp {
             }),
             CommandItem(id: "chat.chatgpt", title: "Ask in a ChatGPT chat: “\(text)”", subtitle: "Sends it in the ChatGPT tab",
                         symbol: "bubble.left", kind: "Chat", revealsApp: id) { [weak self] in
-                // In your default ChatGPT project, if you set one (its connectors can be turned on there).
-                AskAI.shared.send(text, service: ChatService.chatgpt.rawValue,
-                                  url: self?.defaultProjects[.chatgpt], submit: true)
+                // A conversation it names ("the resume I made on chat") opens; else a new chat, in your default
+                // ChatGPT project if you set one (its connectors can be turned on there).
+                self?.handToChatGPT(text)
             },
             CommandItem(id: "chat.claude", title: "Ask in a Claude chat: “\(text)”", subtitle: "Sends it in the Claude tab",
                         symbol: "bubble.left", kind: "Chat", revealsApp: id) { [weak self] in

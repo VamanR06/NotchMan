@@ -349,6 +349,15 @@ public final class ChatApp: NotchApp {
         }
         guard message.name == NotchMessage.chatPromptName, let text = message.payload["text"] else { return }
         let target = message.payload["service"].flatMap(ChatService.init(rawValue:)) ?? .chatgpt
+        // A reply into the conversation already open there (answering its question): type it in, no new chat.
+        if message.payload["here"] == "1", let view = webViews[target], view.url.flatMap({ target.conversation(at: $0) }) != nil {
+            show(target)
+            pendingPrompts[target] = text
+            if message.payload["submit"] == "1" { pendingSubmits.insert(target) }
+            if NotchSpeech.shared.speakNextChatReply { speakReplies.insert(target) }
+            typePendingPrompt(into: view)
+            return
+        }
         show(target)
         // Backup in case the site's message box can't be filled: just paste.
         NSPasteboard.general.clearContents()
@@ -495,6 +504,10 @@ public final class ChatApp: NotchApp {
                 return
             }
             NotchSpeech.shared.say(reply: text)
+            // It asked you something: listen for the answer, which goes back into this conversation.
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") {
+                NotchSpeech.shared.onChatFollowUp?(service.rawValue)
+            }
         }
     }
 
