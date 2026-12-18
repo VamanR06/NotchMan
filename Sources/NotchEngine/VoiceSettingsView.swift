@@ -13,6 +13,8 @@ struct VoiceSettingsSection: View {
     private let kokoro = KokoroVoice.shared
     /// `MacAssistant.modelKey` in the Agents app.
     @AppStorage("assistant.model") private var doItModel = "sonnet"
+    @AppStorage(WakeWord.enabledKey) private var wakeWord = false
+    @AppStorage(WakeWord.nameKey) private var wakeName = ""
     @AppStorage(VoiceRouting.chatGPTTopicsKey) private var chatGPTTopics = VoiceRouting.defaultChatGPTTopics.joined(separator: ", ")
     @AppStorage(HotKey.defaultsKey) private var hotKey = HotKey.Preset.optionSpace.rawValue
     @State private var error: String?
@@ -26,6 +28,13 @@ struct VoiceSettingsSection: View {
             Toggle(isOn: $holdToTalk) {
                 Text("Hold \(shortcut) to talk")
                 Text("Tap it for the command bar as usual; hold it, speak, and let go. “Turn on dark mode”, “hey chat, add a card to Trello”, “start an agent to fix the tests”, “yes”.")
+            }
+            Toggle(isOn: $wakeWord) {
+                Text("Listen for “\(wakeName.isEmpty ? WakeWord.defaultName : wakeName)”")
+                Text("Say “\(wakeName.isEmpty ? WakeWord.defaultName : wakeName), open Spotify”, or the name alone and then what you want. The microphone stays on while this is on (macOS shows its dot); what it hears is transcribed on this Mac and ignored unless it starts with the name.")
+            }
+            if wakeWord {
+                TextField("Wake word", text: $wakeName, prompt: Text(WakeWord.defaultName))
             }
             TextField(text: $chatGPTTopics, prompt: Text("None")) {
                 Text("Send to ChatGPT when I mention")

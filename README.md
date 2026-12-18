@@ -141,17 +141,23 @@ keyboard goes back to the app you were in.
 
 ## Talking to the notch
 
-**Hold ⌥Space, speak, let go.** (A tap still opens the command bar.) The bar opens listening, with a level meter;
-when you let go, what you said is transcribed on this Mac and shown in the bar, then:
+**Hold ⌥Space, speak, let go**, or say **"Scott, …"** with Listen for "Scott" on (Settings → General → Voice;
+"Scott" alone waits for what you say next). A tap of ⌥Space still opens the command bar. While you talk, a mic
+and level meter sit beside the closed notch. Quick things finish there with a small badge ("Spotify"); the notch
+opens only for a reply, showing what you said and then the reply, its words lighting up as they're spoken. Click
+outside, press Esc or tap ⌥Space to close it, which also stops the voice. "Scott, stop" does too.
+
+What you said is transcribed on this Mac, then handled by the fastest thing that can:
 
 | You say | What happens |
 | --- | --- |
+| "open Spotify", "switch to Chrome", "quit Slack" | Instantly, no AI: matched against the apps on this Mac (VS Code, Chrome and other nicknames work) |
 | "hey chat, add call recruiter to my Trello To Do list" | Sent in the ChatGPT tab, in your default ChatGPT project if you set one, so your ChatGPT connectors (Trello and so on) can act. ChatGPT may ask you to confirm in the tab. Its reply is read out when it lands. |
 | "what's next on my coachbot Trello?" | **Do it**, through your claude.ai Trello connector (see below) |
 | "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
-| "start an agent to fix the failing tests" | A Claude Code agent in your latest project; press Return to start it |
+| "start an agent to fix the failing tests" | A Claude Code agent in your latest project, which asks before every edit and command |
 | "yes", "go ahead", "no", "approve bus tracker" | Answers the approval that's waiting. A bare "yes" never allows a risky command; name the project instead. |
-| anything else: "turn on dark mode", "open my resume", "pause the music" | **Do it** |
+| anything else: "turn on dark mode", "open my resume", "pause the music" | [Jev](#intelligence-jev), if connected, gets 0.6 s to match it to one of NotchMan's own actions (check off a task, move a file, open a session or app); otherwise **Do it** |
 
 **Do it** runs Claude Code (`claude -p`, Sonnet by default) in your home folder with Bash, and can't edit files.
 It reaches your online services through the connectors you've added to Claude on claude.ai (Settings →

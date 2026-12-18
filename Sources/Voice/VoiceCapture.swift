@@ -11,7 +11,7 @@ public final class VoiceCapture {
     public private(set) var level: Double = 0
     public private(set) var isRecording = false
 
-    public static let sampleRate = 16_000.0
+    public nonisolated static let sampleRate = 16_000.0
     /// Longest clip kept (seconds); anything after is dropped.
     public static let maxSeconds = 60.0
 

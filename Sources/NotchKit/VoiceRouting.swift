@@ -237,3 +237,42 @@ public enum VocabularyFix {
         return previous[b.count]
     }
 }
+
+/// The wake word: "Scott, open Spotify" → "open Spotify"; "Scott" alone → "" (wait for what comes next); anything
+/// that doesn't start with it → nil.
+public enum WakeWord {
+    public static let nameKey = "voice.wakeName"
+    public static let enabledKey = "voice.wakeWord"
+    public static let defaultName = "Scott"
+
+    public static var name: String {
+        let saved = UserDefaults.standard.string(forKey: nameKey)?.trimmingCharacters(in: .whitespaces) ?? ""
+        return saved.isEmpty ? defaultName : saved
+    }
+
+    public static var isEnabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
+
+    static let greetings: Set<String> = ["hey", "hi", "ok", "okay", "yo"]
+    /// Said to stop it talking (or forget the request).
+    static let stopWords: Set<String> = ["stop", "cancel", "never mind", "nevermind", "shut up", "quiet", "be quiet",
+                                         "that's all", "thanks", "thank you"]
+
+    public static func strip(_ heard: String, name: String = WakeWord.name) -> String? {
+        let key = VocabularyFix.letters(name)
+        guard !key.isEmpty else { return nil }
+        var words = heard.split(separator: " ").map(String.init)
+        if let first = words.first, greetings.contains(VocabularyFix.letters(first)), words.count > 1 { words.removeFirst() }
+        guard let first = words.first else { return nil }
+        let spoken = VocabularyFix.letters(first)
+        // "Scott", "Scot", "Scotty", "Scott's": close enough to the name, and no longer than it plus a little.
+        let close = spoken == key || (spoken.hasPrefix(key) && spoken.count <= key.count + 2)
+            || (key.count >= 4 && VocabularyFix.distance(spoken, key) <= 1 && spoken.first == key.first)
+        guard close else { return nil }
+        let rest = words.dropFirst().joined(separator: " ")
+        return VoiceRouting.dropping(prefixWords: 0, from: rest)
+    }
+
+    public static func isStop(_ text: String) -> Bool {
+        stopWords.contains(VoiceRouting.normalized(text))
+    }
+}

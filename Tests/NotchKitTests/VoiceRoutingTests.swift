@@ -84,6 +84,29 @@ import Testing
     }
 }
 
+@Suite struct WakeWordTests {
+    @Test func startsWithTheName() {
+        #expect(WakeWord.strip("Scott, open Spotify.", name: "Scott") == "Open Spotify.")
+        #expect(WakeWord.strip("Hey Scott what's next on my Trello?", name: "Scott") == "What's next on my Trello?")
+        #expect(WakeWord.strip("Scot open notes", name: "Scott") == "Open notes", "a near miss")
+        #expect(WakeWord.strip("Scotty, stop", name: "Scott") == "Stop")
+        #expect(WakeWord.strip("Scott.", name: "Scott") == "", "the name alone: wait for the request")
+    }
+
+    @Test func ignoresEverythingElse() {
+        #expect(WakeWord.strip("I told Scott to open Spotify", name: "Scott") == nil, "only at the start")
+        #expect(WakeWord.strip("Scotland is cold", name: "Scott") == nil)
+        #expect(WakeWord.strip("spot the difference", name: "Scott") == nil)
+        #expect(WakeWord.strip("", name: "Scott") == nil)
+    }
+
+    @Test func stopWords() {
+        #expect(WakeWord.isStop("Stop."))
+        #expect(WakeWord.isStop("never mind"))
+        #expect(!WakeWord.isStop("stop the music"))
+    }
+}
+
 @Suite struct SpokenTextTests {
     @Test func dropsCodeMarkdownAndLinks() {
         let reply = """

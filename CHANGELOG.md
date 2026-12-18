@@ -7,15 +7,20 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 ## [Unreleased]
 
 ### Added
-- **Talk to the notch.** Hold ⌥Space, speak, let go. A tap still opens the command bar. What you say is transcribed
-  on this Mac by Parakeet (a one-time download of about 500 MB, from Settings → General → Voice) and then:
+- **Talk to the notch.** Hold ⌥Space, speak, let go, or say "Scott, …" (Listen for "Scott" in Settings → General →
+  Voice: an always-on mic with on-device speech detection; only phrases starting with the name are acted on). A tap
+  still opens the command bar. Listening is a mic and level meter beside the closed notch; quick results are a
+  badge; the notch opens only for a reply, with its words lighting up as they're spoken, and closing it stops the
+  voice. What you say is transcribed on this Mac by Parakeet (a one-time download of about 500 MB) and then:
+  - "open Spotify", "quit Slack": instantly, matched against your installed apps (apps are in the command bar now
+    too).
   - "hey chat, …" or "ChatGPT, …" sends it in the ChatGPT tab (in your default ChatGPT project, if you set one), so
     your ChatGPT connectors work, and its reply is read out when it lands. A request that mentions a service listed
     in Settings → Voice (one only ChatGPT is connected to) goes there too, without "hey chat".
   - "ask Claude …" answers in the bar; "start an agent to …" starts a Claude Code agent (still asks for Return).
   - "yes" / "no" answers the approval that's waiting. A bare "yes" never allows a risky command (deleting, pushing,
     installing, sudo); say "approve <project>" for those.
-  - Anything else goes to **Do it**.
+  - Anything else: Jev (if connected) gets 0.6 s to match it to one of NotchMan's own actions; otherwise **Do it**.
   Replies to what you said are spoken (first sentence or two) by Kokoro-82M on this Mac (a one-time download of
   about 425 MB; the system voice speaks until it's ready), with a voice you can pick in Settings.
 - **Do it** (command bar, and the default for voice): Claude Code acts on your Mac with `open`, AppleScript and your
