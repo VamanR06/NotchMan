@@ -142,10 +142,17 @@ keyboard goes back to the app you were in.
 ## Talking to the notch
 
 **Hold ⌥Space, speak, let go**, or say **"Scott, …"** with Listen for "Scott" on (Settings → General → Voice;
-"Scott" alone waits for what you say next). A tap of ⌥Space still opens the command bar. While you talk, a mic
-and level meter sit beside the closed notch. Quick things finish there with a small badge ("Spotify"); the notch
-opens only for a reply, showing what you said and then the reply, its words lighting up as they're spoken. Click
-outside, press Esc or tap ⌥Space to close it, which also stops the voice. "Scott, stop" does too.
+"Scott" alone waits for what you say next). A tap of ⌥Space still opens the command bar.
+
+The notch opens small with a **Listening** waveform, and your words appear as you say them. Then it shows one thing
+at a time: what it's doing ("Reading Trello", "Opening trello.com"), never Claude's running commentary, and then
+the reply, its words lighting up as they're spoken. Quick things ("open Spotify") show a one-line result and close
+by themselves.
+
+- **Esc** cancels: stops the voice and whatever it was doing.
+- **Click outside** (or tap ⌥Space) just hides it: a task keeps going, and when it's done a badge beside the notch
+  shows the result and it's read out. If it needs your OK on the way, the panel comes back.
+- **"Scott" or "hey Scott" while it's talking** stops it and listens. "Scott, stop" just stops it.
 
 What you said is transcribed on this Mac, then handled by the fastest thing that can:
 

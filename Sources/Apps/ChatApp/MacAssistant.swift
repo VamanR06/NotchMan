@@ -155,8 +155,12 @@ extension ChatApp {
                                                model: MacAssistant.model, token: HookServer.shared.token)
         defer { clearAssistantWaits() }
         do {
-            let answer = try await ClaudeProcess.stream(path, arguments, timeout: 600) { text in
-                Task { @MainActor in progress(text) }
+            // While it works, `progress` gets one short line about what it's doing ("Opening trello.com"), not its
+            // running commentary; the answer is only the final reply.
+            progress(MacAssistant.StatusReader.starting)
+            let answer = try await ClaudeProcess.stream(path, arguments, timeout: 600,
+                                                        reader: MacAssistant.StatusReader.self) { status in
+                Task { @MainActor in progress(status) }
             }
             let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? "Done." : trimmed

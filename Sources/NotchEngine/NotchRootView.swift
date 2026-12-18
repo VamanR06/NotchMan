@@ -111,7 +111,22 @@ struct NotchRootView: View {
             .clipped()
     }
 
-    private var expandedContent: some View {
+    @ViewBuilder private var expandedContent: some View {
+        if model.isVoiceShown {
+            // Talking to it: nothing but the voice panel, in a small notch.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: model.geometry.notchSize.height)
+                VoicePanel(session: voice, capture: capture)
+            }
+            .padding(.horizontal, model.expandedSideInset)
+            .padding(.bottom, model.expandedBottomPadding)
+            .transition(.opacity)
+        } else {
+            appContent
+        }
+    }
+
+    private var appContent: some View {
         VStack(spacing: 0) {
             // Top row sits beside the physical notch; the center stays empty.
             HStack(spacing: 0) {
@@ -147,9 +162,6 @@ struct NotchRootView: View {
                             AppLauncher(model: model)
                                 .padding(.top, 6)
                                 .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                        } else if model.isVoiceShown {
-                            VoicePanel(session: voice, capture: capture)
-                                .transition(.opacity)
                         } else if model.isCommandBarShown {
                             CommandBarView(bar: commandBar, close: closeCommandBar)
                                 .transition(.opacity)

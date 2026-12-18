@@ -100,6 +100,12 @@ import Testing
         #expect(WakeWord.strip("", name: "Scott") == nil)
     }
 
+    @Test func heardOverItsOwnVoice() {
+        #expect(WakeWord.after("dark mode is on now Scott open notes", name: "Scott") == "Open notes")
+        #expect(WakeWord.after("the weather is nice hey Scott", name: "Scott") == "")
+        #expect(WakeWord.after("the weather is nice today", name: "Scott") == nil)
+    }
+
     @Test func stopWords() {
         #expect(WakeWord.isStop("Stop."))
         #expect(WakeWord.isStop("never mind"))

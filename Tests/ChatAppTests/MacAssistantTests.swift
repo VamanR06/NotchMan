@@ -65,6 +65,37 @@ import Testing
         }
     }
 
+    @Test func statusLinesSayWhatItsDoing() {
+        let describe = { (tool: String, input: [String: Any]) in MacAssistant.StatusReader.describe(tool: tool, input: input) }
+        #expect(describe("Bash", ["command": "open -a Spotify"]) == "Opening Spotify")
+        #expect(describe("Bash", ["command": "open \"https://www.trello.com/b/x\""]) == "Opening trello.com")
+        #expect(describe("Bash", ["command": "open ~/Documents/Resume.pdf"]) == "Opening Resume.pdf")
+        #expect(describe("Bash", ["command": "osascript -e 'tell application \"Music\" to play'"]) == "Controlling Music")
+        #expect(describe("Bash", ["command": "osascript -e 'tell application \"System Events\" to …'"]) == "Running AppleScript")
+        #expect(describe("Bash", ["command": "shortcuts run \"Focus On\""]) == "Running “Focus On”")
+        #expect(describe("mcp__claude_ai_Trello__trelloReadBoard", [:]) == "Reading Trello")
+        #expect(describe("mcp__claude_ai_Trello__trelloWriteCard", [:]) == "Updating Trello")
+        #expect(describe("mcp__claude_ai_Notion__notion-search", [:]) == "Searching Notion")
+        #expect(describe("mcp__claude_ai_Notion__notion-create-pages", [:]) == "Adding to Notion")
+        #expect(describe("WebSearch", [:]) == "Searching the web")
+    }
+
+    @Test func statusReaderShowsStepsNotCommentary() {
+        var reader = MacAssistant.StatusReader()
+        let lines = [
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"I'll check your board."},{"type":"tool_use","name":"mcp__claude_ai_Trello__trelloSearch","input":{}}]}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"Your next card is Deploy."}]}}"#,
+            #"{"type":"result","result":"Your next card is Deploy.","is_error":false}"#,
+        ]
+        #expect(reader.text == "Thinking")
+        let changed = reader.feed(lines[0] + "\n")
+        #expect(changed)
+        #expect(reader.text == "Searching Trello", "a step, not its commentary")
+        _ = reader.feed(lines[1] + "\n" + lines[2] + "\n")
+        #expect(reader.text == "Searching Trello")
+        #expect(reader.result == "Your next card is Deploy.")
+    }
+
     @Test func gateAnswersInPreToolUseShape() {
         let output = MacAssistant.gateOutput(allow: false, reason: "no")
         let specific = output["hookSpecificOutput"] as? [String: String]

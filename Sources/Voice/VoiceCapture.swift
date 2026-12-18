@@ -80,6 +80,9 @@ public final class VoiceCapture {
     }
 
     /// Stops at once; returns what was heard.
+    /// What's been heard so far, while still recording (for the live transcript).
+    public func soFar() -> [Float] { buffer.peek() }
+
     @discardableResult
     public func cancel() -> [Float] {
         guard isRecording else { return [] }
@@ -152,4 +155,11 @@ final class SampleBuffer: @unchecked Sendable {
     }
 
     func reset() { _ = take() }
+
+    /// Everything so far, without taking it.
+    func peek() -> [Float] {
+        lock.lock()
+        defer { lock.unlock() }
+        return samples
+    }
 }

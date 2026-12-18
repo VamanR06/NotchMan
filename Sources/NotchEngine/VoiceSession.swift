@@ -36,6 +36,16 @@ final class VoiceSession {
     private(set) var heard = ""
     /// The reply (streamed) or the result.
     private(set) var reply = ""
+    /// Your words so far, while you're still talking.
+    var live = ""
+    /// What a task is doing right now ("Opening trello.com"), while it works.
+    private(set) var status = ""
+    /// You closed the notch while it was working: it carries on, and says when it's done (Esc cancels instead).
+    private(set) var inBackground = false
+    /// A quick result shown in the panel with this symbol ("Spotify" with the app icon).
+    private(set) var resultSymbol: String?
+    /// The microphone level for the waveform (the held key's recording, or the always-on listener).
+    @ObservationIgnored var level: () -> Double = { 0 }
     /// An action Jev read that changes something: waits for Do it / Cancel in the panel.
     private(set) var proposal: (summary: String, run: () -> Void)?
     /// The reply is read out when it's done.
@@ -59,7 +69,19 @@ final class VoiceSession {
         cancel()
         heard = ""
         reply = ""
+        live = ""
+        status = ""
+        resultSymbol = nil
         phase = .listening
+    }
+
+    /// Its panel is showing again: the result shows there, not as a badge.
+    func cameBack() { inBackground = false }
+
+    /// The notch closed while a task runs: keep going, out of sight.
+    func continueInBackground() {
+        guard phase == .working else { return cancel() }
+        inBackground = true
     }
 
     func transcribing() { phase = .transcribing }
@@ -71,13 +93,18 @@ final class VoiceSession {
         task?.cancel()
         task = nil
         proposal = nil
+        inBackground = false
         phase = .idle
     }
 
     /// What you said, transcribed: run it.
     func handle(_ text: String) {
         heard = text
+        live = ""
+        status = ""
+        inBackground = false
         reply = ""
+        resultSymbol = nil
         proposal = nil
         let pending = pending()
         switch VoiceRouting.route(text, pending: pending) {
@@ -129,8 +156,9 @@ final class VoiceSession {
     }
 
     /// A short result shown in the open panel (instead of a badge beside the closed notch).
-    func show(result: String) {
+    func show(result: String, symbol: String? = nil) {
         reply = result
+        resultSymbol = symbol
         phase = .answered
     }
 
@@ -149,17 +177,35 @@ final class VoiceSession {
         }
         if let produce = item.answer {
             phase = .working
+            status = rowID == VoiceRouting.doItRow ? "Thinking" : ""
             present(.panel)
+            let showsStatus = rowID == VoiceRouting.doItRow
             task = Task { [weak self] in
                 do {
-                    let text = try await produce { partial in self?.reply = partial }
+                    let text = try await produce { partial in
+                        if showsStatus { self?.status = partial } else { self?.reply = partial }
+                    }
                     guard !Task.isCancelled, let self else { return }
                     self.reply = text
                     self.phase = .answered
+                    if self.inBackground {
+                        // Out of sight: a short badge, and the reply read out.
+                        self.inBackground = false
+                        let short = SpokenText.summary(text, sentences: 1)
+                        self.present(.badge(NotchTransient(id: "voice", systemImage: "checkmark.circle.fill",
+                                                           text: short.count > 42 ? String(short.prefix(40)) + "…" : short,
+                                                           tint: .green, duration: 4)))
+                        self.phase = .answered
+                    }
                     if self.speaks { self.speak(text) }
                 } catch {
                     guard !Task.isCancelled else { return }
                     self?.phase = .failed(error.localizedDescription)
+                    if self?.inBackground == true {
+                        self?.inBackground = false
+                        self?.present(.badge(NotchTransient(id: "voice", systemImage: "exclamationmark.triangle.fill",
+                                                            text: "Couldn't do that", tint: .orange, duration: 3)))
+                    }
                 }
             }
             return

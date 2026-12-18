@@ -14,8 +14,11 @@ public final class WakeListener {
     public private(set) var isRunning = false
     /// 0…1, for the level meter while it waits for a request.
     public private(set) var level: Double = 0
-    /// A phrase finished (16 kHz mono).
-    @ObservationIgnored public var onPhrase: ([Float]) -> Void = { _ in }
+    /// A phrase finished (its number, and 16 kHz mono samples).
+    @ObservationIgnored public var onPhrase: (Int, [Float]) -> Void = { _, _ in }
+    /// A phrase still being spoken, so far (about every half second): for the live transcript, and to hear the
+    /// wake word while NotchMan is talking.
+    @ObservationIgnored public var onPartial: (Int, [Float]) -> Void = { _, _ in }
 
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -51,7 +54,8 @@ public final class WakeListener {
         worker = Task.detached { [weak self] in
             await Self.segment(stream, vad: vad,
                                level: { rms in Task { @MainActor in self?.update(level: rms) } },
-                               phrase: { samples in Task { @MainActor in self?.onPhrase(samples) } })
+                               partial: { id, samples in Task { @MainActor in self?.onPartial(id, samples) } },
+                               phrase: { id, samples in Task { @MainActor in self?.onPhrase(id, samples) } })
         }
         log.notice("Listening for the wake word")
     }
@@ -86,7 +90,8 @@ public final class WakeListener {
     /// started (the first syllable of "Scott") and ends after half a second of quiet.
     nonisolated static func segment(_ stream: AsyncStream<[Float]>, vad: VadManager,
                                     level: @escaping @Sendable (Float) -> Void,
-                                    phrase: @escaping @Sendable ([Float]) -> Void) async {
+                                    partial: @escaping @Sendable (Int, [Float]) -> Void = { _, _ in },
+                                    phrase: @escaping @Sendable (Int, [Float]) -> Void) async {
         let chunkSize = VadManager.chunkSize
         let config = VadSegmentationConfig(minSpeechDuration: 0.2, minSilenceDuration: 0.5, maxSpeechDuration: 12,
                                            speechPadding: 0.15)
@@ -94,6 +99,8 @@ public final class WakeListener {
         var pending: [Float] = []
         var previous: [Float] = []
         var current: [Float]?
+        var number = 0
+        var chunksInPhrase = 0
         for await samples in stream {
             pending += samples
             while pending.count >= chunkSize {
@@ -102,20 +109,27 @@ public final class WakeListener {
                 level(VoiceCapture.rms(chunk))
                 guard let result = try? await vad.processStreamingChunk(chunk, state: state, config: config) else { continue }
                 state = result.state
-                if current != nil { current! += chunk }
+                if current != nil {
+                    current! += chunk
+                    chunksInPhrase += 1
+                }
                 if let event = result.event {
                     if event.isStart, current == nil {
+                        number += 1
+                        chunksInPhrase = 1
                         current = previous + chunk
                     } else if event.isEnd, let finished = current {
                         current = nil
-                        phrase(finished)
+                        phrase(number, finished)
                     }
                 }
                 // Long enough: hand it over even without a pause.
                 if let ongoing = current, ongoing.count > Int(VoiceCapture.sampleRate * 12) {
                     current = nil
-                    phrase(ongoing)
+                    phrase(number, ongoing)
                 }
+                // Every other chunk (about half a second) of a phrase in progress.
+                if let ongoing = current, chunksInPhrase % 2 == 0 { partial(number, ongoing) }
                 previous = chunk
             }
         }

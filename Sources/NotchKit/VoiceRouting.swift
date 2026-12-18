@@ -262,14 +262,26 @@ public enum WakeWord {
         guard !key.isEmpty else { return nil }
         var words = heard.split(separator: " ").map(String.init)
         if let first = words.first, greetings.contains(VocabularyFix.letters(first)), words.count > 1 { words.removeFirst() }
-        guard let first = words.first else { return nil }
-        let spoken = VocabularyFix.letters(first)
-        // "Scott", "Scot", "Scotty", "Scott's": close enough to the name, and no longer than it plus a little.
-        let close = spoken == key || (spoken.hasPrefix(key) && spoken.count <= key.count + 2)
-            || (key.count >= 4 && VocabularyFix.distance(spoken, key) <= 1 && spoken.first == key.first)
-        guard close else { return nil }
+        guard let first = words.first, isName(first, key: key) else { return nil }
         let rest = words.dropFirst().joined(separator: " ")
         return VoiceRouting.dropping(prefixWords: 0, from: rest)
+    }
+
+    /// The name anywhere in what was heard ("…and dark mode is Scott stop"): what follows its last mention. For
+    /// interrupting while NotchMan is talking, when the mic hears its voice too.
+    public static func after(_ heard: String, name: String = WakeWord.name) -> String? {
+        let key = VocabularyFix.letters(name)
+        guard !key.isEmpty else { return nil }
+        let words = heard.split(separator: " ").map(String.init)
+        guard let index = words.lastIndex(where: { isName($0, key: key) }) else { return nil }
+        return VoiceRouting.dropping(prefixWords: 0, from: words[(index + 1)...].joined(separator: " "))
+    }
+
+    /// "Scott", "Scot", "Scotty", "Scott's": close enough to the name, and no longer than it plus a little.
+    static func isName(_ word: String, key: String) -> Bool {
+        let spoken = VocabularyFix.letters(word)
+        return spoken == key || (spoken.hasPrefix(key) && spoken.count <= key.count + 2)
+            || (key.count >= 4 && VocabularyFix.distance(spoken, key) <= 1 && spoken.first == key.first)
     }
 
     public static func isStop(_ text: String) -> Bool {

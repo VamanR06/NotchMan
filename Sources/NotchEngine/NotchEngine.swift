@@ -44,7 +44,8 @@ public final class NotchEngine {
     let voice = VoiceSession()
     /// The notch showing the current spoken request.
     private weak var voiceModel: NotchViewModel?
-    private var listeningBadge: Task<Void, Never>?
+    /// The live transcript while you hold the shortcut.
+    private var liveTask: Task<Void, Never>?
     /// After the wake word alone: waiting for the request (cancelled after a few seconds of nothing).
     private var wakeArmed: Task<Void, Never>?
     private var talkTask: Task<Void, Never>?
@@ -95,8 +96,10 @@ public final class NotchEngine {
                 }
             }
         }
-        WakeListener.shared.onPhrase = { [weak self] samples in self?.wakePhrase(samples) }
+        WakeListener.shared.onPhrase = { [weak self] id, samples in self?.wakePhrase(id, samples) }
+        WakeListener.shared.onPartial = { [weak self] id, samples in self?.wakePartial(id, samples) }
         updateWakeListener()
+        watchDecisionsForBackgroundTask()
         huds?.waitForAccessibility()
         NotchFocus.startWatchingPopups { $0 is NotchPanel }
 
@@ -296,10 +299,7 @@ public final class NotchEngine {
             }
         })
         // Closing the notch at any point stops the reply being read out (and talking, if you were).
-        model.onClosed = { [weak self] in
-            Speaker.shared.clear()
-            self?.cancelTalking()
-        }
+        model.onClosed = { [weak self] in self?.voiceNotchClosed() }
         model.onCollapse = { [weak panel] in
             guard let panel, panel.isKeyWindow else { return }
             panel.makeFirstResponder(nil)
@@ -595,34 +595,52 @@ public final class NotchEngine {
         }
     }
 
-    /// Listening starts without opening the notch: a mic and level meter beside it. The notch opens only for a reply.
+    /// Holding the shortcut: the notch opens small and listens, showing your words as they're transcribed.
     private func startTalking() {
         guard let model = attentionTarget else { return }
         Speaker.shared.clear()
+        endWakeListening()
         talkTask?.cancel()
         voiceModel = model
         voice.startListening()
+        voice.level = { [weak self] in self?.capture.level ?? 0 }
+        presentVoice(.panel)
         let transcriber = Transcriber.shared
         guard transcriber.isAvailable else {
             voice.needsModel()
-            presentVoice(.panel)
             Task { try? await transcriber.prepare() }
             return
         }
-        if model.state == .expanded { presentVoice(.panel) } else { showListeningBadge(on: model) { [weak self] in self?.capture.level ?? 0 } }
         Task { try? await transcriber.prepare() }  // already loaded at launch; this is cheap then
         talkTask = Task { [weak self] in
             do {
                 try await self?.capture.start()
+                self?.transcribeWhileTalking()
             } catch {
                 self?.voice.fail(error.localizedDescription)
-                self?.presentVoice(.panel)
+            }
+        }
+    }
+
+    /// Re-transcribes what's been said so far a few times a second, for the live transcript.
+    private func transcribeWhileTalking() {
+        liveTask?.cancel()
+        liveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard let self, self.voice.phase == .listening, self.capture.isRecording else { return }
+                let samples = self.capture.soFar()
+                guard samples.count > Int(VoiceCapture.sampleRate / 3),
+                      let text = try? await Transcriber.shared.transcribe(samples),
+                      !Task.isCancelled, self.voice.phase == .listening, !text.isEmpty else { continue }
+                self.voice.live = text
             }
         }
     }
 
     private func finishTalking() {
         guard voice.phase == .listening else { return }
+        liveTask?.cancel()
         voice.transcribing()
         talkTask = Task { [weak self] in
             guard let self else { return }
@@ -630,59 +648,44 @@ public final class NotchEngine {
             do {
                 let heard = try await Transcriber.shared.transcribe(samples)
                 guard !Task.isCancelled, self.voice.phase == .transcribing else { return }
+                self.voice.live = heard
                 self.handleHeard(heard)
             } catch {
                 guard !Task.isCancelled else { return }
                 self.voice.fail(error.localizedDescription)
-                self.presentVoice(.panel)
             }
         }
     }
 
     /// Transcribed speech (from holding the shortcut, or after the wake word): snap names, then run it.
     private func handleHeard(_ heard: String) {
-        stopListeningBadge()
         guard !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            voice.cancel()
             presentVoice(.badge(NotchTransient(id: "voice", systemImage: "mic.slash", text: "Didn't catch that")))
             return
         }
         voice.handle(VocabularyFix.correct(heard, names: spokenNames()))
     }
 
-    /// The mic and its level beside the closed notch while you talk.
-    private func showListeningBadge(on model: NotchViewModel, level: @escaping () -> Double) {
-        listeningBadge?.cancel()
-        listeningBadge = Task { [weak self, weak model] in
-            while !Task.isCancelled, let self, let model,
-                  self.voice.phase == .listening || self.voice.phase == .transcribing {
-                if model.state == .collapsed {
-                    model.show(NotchTransient(id: "voice-listen", systemImage: "mic.fill", level: max(0.04, level()),
-                                              tint: self.voice.phase == .listening ? .red : .white, duration: 1))
-                }
-                try? await Task.sleep(for: .milliseconds(70))
-            }
-        }
-    }
-
-    private func stopListeningBadge() {
-        listeningBadge?.cancel()
-        listeningBadge = nil
-        if voiceModel?.transient?.id == "voice-listen" { voiceModel?.hideTransient() }
-    }
-
     /// Shows a spoken request's result: a badge beside the closed notch, the voice panel, or a notch app.
     private func presentVoice(_ presentation: VoiceSession.Presentation) {
         guard let model = voiceModel ?? attentionTarget,
               let notch = notches.values.first(where: { $0.model === model }) else { return }
-        stopListeningBadge()
         switch presentation {
         case .badge(let transient):
-            if model.state == .collapsed {
+            if model.isVoiceShown {
+                // The panel is open: say it there, then close a moment later (unless something else came up).
+                voice.show(result: transient.text ?? "", symbol: transient.systemImage)
+                let shown = voice.reply
+                Task { [weak self, weak model] in
+                    try? await Task.sleep(for: .seconds(1.3))
+                    guard let self, let model, model.isVoiceShown, self.voice.phase == .answered,
+                          self.voice.reply == shown, self.voice.resultSymbol != nil,
+                          let notch = self.notches.values.first(where: { $0.model === model }) else { return }
+                    self.closeFromKeyboard(notch)
+                }
+            } else if model.state == .collapsed {
                 model.show(transient)
-            } else {
-                // The notch is open already: say it in the panel instead.
-                voice.show(result: transient.text ?? "")
-                openVoicePanel(on: notch)
             }
         case .panel:
             openVoicePanel(on: notch)
@@ -695,18 +698,52 @@ public final class NotchEngine {
         }
     }
 
-    /// The notch opens for the reply and stays open until you click outside it, press Esc or tap the shortcut.
+    /// The notch opens small for listening and the reply, and stays open until you click outside it, press Esc or
+    /// tap the shortcut.
     private func openVoicePanel(on notch: ScreenNotch) {
         let model = notch.model
+        model.hideTransient()
+        voice.cameBack()
         if model.state == .collapsed {
+            model.isVoiceShown = true
             model.expand()
             model.barOpenedNotch = true
         }
         model.keyboardHeld = true
         model.isLauncherOpen = false
         model.isCommandBarShown = false
-        withAnimation(.easeOut(duration: 0.15)) { model.isVoiceShown = true }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { model.isVoiceShown = true }
         notch.panel.makeKey()
+    }
+
+    /// The notch closed. Esc already cancelled everything; a click outside leaves a task running (it says when it's
+    /// done) but stops the voice and any listening.
+    private func voiceNotchClosed() {
+        Speaker.shared.clear()
+        liveTask?.cancel()
+        if voice.phase == .working {
+            voice.continueInBackground()
+            capture.cancel()
+            hold = HoldToTalk()
+            endWakeListening()
+        } else {
+            cancelTalking()
+        }
+    }
+
+    /// A task you sent out of sight that stops to ask (Allow / Deny): bring its panel back so you can answer.
+    private func watchDecisionsForBackgroundTask() {
+        withObservationTracking {
+            _ = PendingDecisions.shared.forCommandBar
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.voice.inBackground, !PendingDecisions.shared.forCommandBar.isEmpty {
+                    self.presentVoice(.panel)
+                }
+                self.watchDecisionsForBackgroundTask()
+            }
+        }
     }
 
     // MARK: - Wake word
@@ -726,46 +763,100 @@ public final class NotchEngine {
         }
     }
 
-    /// A phrase the always-on listener heard: act only if it starts with the wake word (or it's the request after
-    /// the wake word alone).
-    private func wakePhrase(_ samples: [Float]) {
-        // Holding the shortcut wins.
-        guard !hold.isDown, !capture.isRecording else { return }
+    /// The phrase being listened to after "Scott" (shown live), and phrases known not to be for us.
+    private var wakePhraseID: Int?
+    private var ignoredPhraseID: Int?
+    private var wakeBusy = false
+
+    /// A phrase in progress. Its first half second decides whether it's for us ("Scott…", or "Scott" said over
+    /// NotchMan talking); if so, the rest shows live as you speak.
+    private func wakePartial(_ id: Int, _ samples: [Float]) {
+        guard !hold.isDown, !capture.isRecording, ignoredPhraseID != id, !wakeBusy else { return }
+        let waiting = wakeArmed != nil
+        wakeBusy = true
         Task { [weak self] in
-            guard let self, let heard = try? await Transcriber.shared.transcribe(samples), !heard.isEmpty else { return }
-            if self.wakeArmed != nil {
-                self.wakeArmed?.cancel()
-                self.wakeArmed = nil
-                if WakeWord.isStop(heard) { return self.stopVoice() }
-                self.handleHeard(heard)
+            defer { self?.wakeBusy = false }
+            guard let self, let text = try? await Transcriber.shared.transcribe(samples), !text.isEmpty else { return }
+            if waiting || self.wakePhraseID == id {
+                // Already listening: show what you're saying.
+                if self.voice.phase == .listening {
+                    self.voice.live = waiting ? text : (WakeWord.after(text) ?? text)
+                }
                 return
             }
-            guard let request = WakeWord.strip(heard) else { return }
-            Speaker.shared.stop()
+            if let request = Speaker.shared.isSpeaking ? WakeWord.after(text) : WakeWord.strip(text) {
+                self.wakePhraseID = id
+                self.beginWakeListening(live: request)
+            } else if samples.count > Int(VoiceCapture.sampleRate * 1.2) {
+                self.ignoredPhraseID = id  // not addressed to us; stop transcribing it
+            }
+        }
+    }
+
+    /// A finished phrase: the request after "Scott", or "Scott, …" in one go.
+    private func wakePhrase(_ id: Int, _ samples: [Float]) {
+        guard !hold.isDown, !capture.isRecording else { return }
+        let waiting = wakeArmed != nil
+        let addressed = wakePhraseID == id
+        if !waiting, !addressed, ignoredPhraseID == id { return }
+        Task { [weak self] in
+            guard let self, let text = try? await Transcriber.shared.transcribe(samples), !text.isEmpty else { return }
+            if waiting {
+                self.endWakeListening()
+                if WakeWord.isStop(text) { return self.stopVoice() }
+                self.voice.live = text
+                self.handleHeard(text)
+                return
+            }
+            let request = addressed || Speaker.shared.isSpeaking ? WakeWord.after(text) : WakeWord.strip(text)
+            guard let request else {
+                if addressed { self.endWakeListening(); self.cancelTalking() }
+                return
+            }
+            self.wakePhraseID = nil
             if WakeWord.isStop(request) { return self.stopVoice() }
-            guard let model = self.attentionTarget else { return }
-            self.voiceModel = model
             if request.isEmpty {
-                // "Scott": listen for the request.
-                self.voice.startListening()
-                if model.state == .expanded {
-                    self.presentVoice(.panel)
-                } else {
-                    self.showListeningBadge(on: model) { WakeListener.shared.level }
-                }
-                self.wakeArmed = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(7))
-                    guard !Task.isCancelled, let self else { return }
-                    self.wakeArmed = nil
-                    if self.voice.phase == .listening { self.cancelTalking() }
-                }
+                // "Scott": wait for the request (the next phrase).
+                self.beginWakeListening(live: "")
+                self.armForNextPhrase()
             } else {
+                self.endWakeListening()
+                self.voice.live = request
                 self.handleHeard(request)
             }
         }
     }
 
-    /// "Scott, stop": quiet, and close the reply if it's showing.
+    /// "Scott" heard: quiet, and open the notch listening.
+    private func beginWakeListening(live: String) {
+        Speaker.shared.clear()
+        guard let model = attentionTarget else { return }
+        voiceModel = model
+        if voice.phase != .listening {
+            voice.startListening()
+            voice.level = { WakeListener.shared.level }
+        }
+        voice.live = live
+        presentVoice(.panel)
+    }
+
+    private func armForNextPhrase() {
+        wakeArmed?.cancel()
+        wakeArmed = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(7))
+            guard !Task.isCancelled, let self else { return }
+            self.wakeArmed = nil
+            if self.voice.phase == .listening, !self.capture.isRecording { self.stopVoice() }
+        }
+    }
+
+    private func endWakeListening() {
+        wakeArmed?.cancel()
+        wakeArmed = nil
+        wakePhraseID = nil
+    }
+
+    /// "Scott, stop": quiet, and close the panel if it's showing.
     private func stopVoice() {
         Speaker.shared.clear()
         cancelTalking()
@@ -774,14 +865,13 @@ public final class NotchEngine {
         }
     }
 
-    /// Stops listening and whatever the spoken request was doing (Esc, or the notch closed).
+    /// Stops listening and whatever the spoken request was doing (Esc).
     private func cancelTalking() {
-        wakeArmed?.cancel()
-        wakeArmed = nil
+        endWakeListening()
+        liveTask?.cancel()
         talkTask?.cancel()
         capture.cancel()
         hold = HoldToTalk()
-        stopListeningBadge()
         voice.cancel()
     }
 
@@ -903,7 +993,8 @@ public final class NotchEngine {
             return true
         }
         if event.keyCode == 53 {  // Esc: the app may use it first (e.g. to drop a selection)
-            if notch.model.isVoiceShown { closeFromKeyboard(notch); return true }
+            // Esc cancels a spoken request outright (a click outside lets a running one finish out of sight).
+            if notch.model.isVoiceShown { cancelTalking(); closeFromKeyboard(notch); return true }
             if notch.model.selectedApp?.handleKey(event) != true { closeFromKeyboard(notch) }
             return true
         }

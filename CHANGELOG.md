@@ -9,9 +9,10 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 ### Added
 - **Talk to the notch.** Hold ⌥Space, speak, let go, or say "Scott, …" (Listen for "Scott" in Settings → General →
   Voice: an always-on mic with on-device speech detection; only phrases starting with the name are acted on). A tap
-  still opens the command bar. Listening is a mic and level meter beside the closed notch; quick results are a
-  badge; the notch opens only for a reply, with its words lighting up as they're spoken, and closing it stops the
-  voice. What you say is transcribed on this Mac by Parakeet (a one-time download of about 500 MB) and then:
+  still opens the command bar. The notch opens small with a Listening waveform and your words as you say them;
+  then one status line while it works ("Reading Trello"), then the reply, lighting up as it's spoken. Esc cancels;
+  a click outside hides it and lets a task finish (a badge and the spoken reply say when it's done). "Scott" while
+  it's talking interrupts it and listens. What you say is transcribed on this Mac by Parakeet (a one-time download of about 500 MB) and then:
   - "open Spotify", "quit Slack": instantly, matched against your installed apps (apps are in the command bar now
     too).
   - "hey chat, …" or "ChatGPT, …" sends it in the ChatGPT tab (in your default ChatGPT project, if you set one), so

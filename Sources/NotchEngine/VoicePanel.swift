@@ -2,64 +2,89 @@ import NotchKit
 import SwiftUI
 import Voice
 
-/// The open notch while you talk to it: what you said, then the reply as it's spoken. Nothing else.
+/// The open notch while you talk to it. Listening: a waveform, and your words as they're transcribed. Then one line
+/// at a time: what it's doing ("Opening trello.com"), and the reply, lighting up as it's spoken.
 struct VoicePanel: View {
     let session: VoiceSession
     let capture: VoiceCapture
     private var speaker: Speaker { Speaker.shared }
     private var transcriber: Transcriber { Transcriber.shared }
+    private var decisions: [PendingDecision] { PendingDecisions.shared.forCommandBar }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            heardLine
-            result
-            ForEach(PendingDecisions.shared.forCommandBar) { decision in
-                DecisionChip(decision: decision)
+        VStack(alignment: .leading, spacing: 10) {
+            switch session.phase {
+            case .listening, .transcribing:
+                listening
+            case .needsModel:
+                Label(modelText, systemImage: "arrow.down.circle").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+            default:
+                said
+                result
             }
+            ForEach(decisions) { decision in DecisionChip(decision: decision) }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 18).padding(.top, 14)
+        .padding(.horizontal, 20).padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.black)
-        .animation(.easeOut(duration: 0.18), value: session.phase)
+        .animation(.easeOut(duration: 0.2), value: session.phase)
+        .animation(.easeOut(duration: 0.12), value: session.live)
     }
 
-    /// Listening (level bars), or the words you said.
-    @ViewBuilder private var heardLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            switch session.phase {
-            case .listening:
-                LevelBars(level: capture.level).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-                Text("Listening").foregroundStyle(.white.opacity(0.5))
-            case .transcribing:
-                LevelBars(level: 0.15).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-                Text(transcriber.phase == .loading ? "One moment" : "…").foregroundStyle(.white.opacity(0.5))
-            case .needsModel:
-                Text(modelText).foregroundStyle(.white.opacity(0.6))
-            default:
-                Text(session.heard)
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(2)
+    /// The waveform, and what you've said so far.
+    private var listening: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Waveform(level: session.phase == .listening ? session.level() : 0.06,
+                         tint: session.phase == .listening ? .accentColor : .white.opacity(0.5))
+                Text(session.phase == .listening ? "Listening" : "Got it")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(session.phase == .listening ? Color.accentColor : .white.opacity(0.5))
+                    .textCase(.uppercase)
+                    .tracking(0.8)
             }
+            Text(session.live.isEmpty ? "Go ahead…" : session.live)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(session.live.isEmpty ? .white.opacity(0.3) : .white)
+                .lineLimit(3)
+                .contentTransition(.interpolate)
         }
-        .font(.system(size: 15, weight: .medium))
+    }
+
+    /// What you said, small, above the result.
+    private var said: some View {
+        Text(session.heard)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.white.opacity(0.45))
+            .lineLimit(1)
     }
 
     @ViewBuilder private var result: some View {
         switch session.phase {
         case .working:
-            if PendingDecisions.shared.forCommandBar.isEmpty {
-                NotchSpinner(size: 13, lineWidth: 1.8)
+            if decisions.isEmpty {
+                HStack(spacing: 10) {
+                    NotchSpinner(size: 14, lineWidth: 1.8)
+                    Text(session.status.isEmpty ? "Working" : session.status)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .contentTransition(.opacity)
+                }
             }
         case .answered:
             if let proposal = session.proposal {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(proposal.summary).font(.system(size: 17, weight: .semibold))
+                    Text(proposal.summary).font(.system(size: 18, weight: .semibold))
                     HStack(spacing: 8) {
                         PillButton("Do it", prominent: true, action: session.confirmProposal)
                         PillButton("Cancel", action: session.cancel)
                     }
                 }
+            } else if let symbol = session.resultSymbol {
+                Label(session.reply, systemImage: symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
             } else if speaker.isSpeaking, !speaker.transcript.isEmpty {
                 SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
             } else {
@@ -72,7 +97,8 @@ struct VoicePanel: View {
                 }
             }
         case .failed(let message):
-            Text(message).font(.system(size: 13)).foregroundStyle(.orange).lineLimit(3)
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 14)).foregroundStyle(.orange).lineLimit(3)
         default:
             EmptyView()
         }
@@ -84,6 +110,28 @@ struct VoicePanel: View {
         case .loading: "Getting the voice model ready…"
         case .failed(let error): "Couldn't get the voice model: \(error)"
         default: "Talking needs a one-time download (about 500 MB). Settings → General → Voice."
+        }
+    }
+}
+
+/// A clear "it's listening" mark: bars that follow your voice, with a gentle idle sway so it never looks frozen.
+struct Waveform: View {
+    let level: Double
+    var tint: Color = .accentColor
+    private let weights: [Double] = [0.35, 0.6, 0.85, 1, 0.8, 0.55, 0.3]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 3) {
+                ForEach(weights.indices, id: \.self) { index in
+                    let sway = (sin(time * 5 + Double(index) * 0.9) + 1) / 2 * 0.18
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: 3.5, height: 5 + 19 * min(1, max(sway, level * weights[index] * 1.4)))
+                }
+            }
+            .frame(height: 24)
         }
     }
 }

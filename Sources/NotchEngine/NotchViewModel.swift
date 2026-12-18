@@ -222,7 +222,14 @@ final class NotchViewModel {
     }
 
     /// Size of the shape when expanded with the selected app.
+    /// The open notch while you talk to it: just big enough for what you said and the reply.
+    static let voiceSize = CGSize(width: 560, height: 132)
+
     var expandedSize: CGSize {
+        if isVoiceShown {
+            return CGSize(width: Self.voiceSize.width,
+                          height: geometry.notchSize.height + Self.voiceSize.height + expandedBottomPadding)
+        }
         let content = selectedApp?.expandedHeight ?? 120
         let width = selectedApp?.expandedWidth ?? 620
         return CGSize(width: width, height: geometry.notchSize.height + content + expandedBottomPadding)
