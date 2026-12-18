@@ -181,7 +181,9 @@ It reaches your online services through the connectors you've added to Claude on
 Connectors there): Trello, Notion, Google Drive and so on show up in Claude Code automatically (`claude mcp list`).
 It skips your skills and slash commands so it starts sooner. Opening apps, files and links, running your
 Shortcuts, read-only commands, and connector tools that only read (search, read, list, fetch) run straight away.
-Every other command (AppleScript, `defaults write`, …) and every connector change (a new Trello card, a Notion
+With **Do it runs without asking** on (Settings → General → Voice), everything runs straight away except
+deleting files, administrator commands, pushing or discarding code, installing software, erasing disks and deleting
+in connected apps. With it off, every other command (AppleScript, `defaults write`, …) and every connector change (a new Trello card, a Notion
 edit) waits in the bar with **Allow**, **Always** (remembered for that exact command, or that connector tool) and
 **Deny**, or say "yes" / "no". For a service only your ChatGPT is connected to, say "hey chat", or list it in
 Settings → General → Voice → Send to ChatGPT when I mention. A request within five minutes of the last one continues the

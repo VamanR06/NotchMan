@@ -13,6 +13,8 @@ struct VoiceSettingsSection: View {
     private let kokoro = KokoroVoice.shared
     /// `MacAssistant.modelKey` in the Agents app.
     @AppStorage("assistant.model") private var doItModel = "sonnet"
+    /// `MacAssistant.autoApproveKey` in the Agents app.
+    @AppStorage("assistant.autoApprove") private var doItAuto = false
     @AppStorage(WakeWord.enabledKey) private var wakeWord = false
     @AppStorage(WakeWord.nameKey) private var wakeName = ""
     @AppStorage(VoiceRouting.chatGPTTopicsKey) private var chatGPTTopics = VoiceRouting.defaultChatGPTTopics.joined(separator: ", ")
@@ -73,6 +75,10 @@ struct VoiceSettingsSection: View {
                     }
                     .onChange(of: speechVoice) { _, _ in Speaker.shared.speak("This is how replies will sound.") }
                 }
+            }
+            Toggle(isOn: $doItAuto) {
+                Text("Do it runs without asking")
+                Text("Commands, AppleScript and changes in your connected apps (Trello, Notion) run straight away. Deleting files, administrator commands, pushing code, installing software and deleting in connected apps still ask.")
             }
             Picker(selection: $doItModel) {
                 Text("Sonnet").tag("sonnet")

@@ -65,6 +65,25 @@ import Testing
         }
     }
 
+    @Test func withoutAskingStillAsksForDestructiveThings() {
+        let request = { (tool: String, summary: String) in
+            ApprovalRequest(id: "x", sessionID: "s", cwd: "/", toolName: tool, summary: summary,
+                            risk: ApprovalRequest.risk(tool: tool, input: ["command": summary], cwd: "/"),
+                            received: Date(), always: nil)
+        }
+        for (tool, summary) in [("Bash", "osascript -e 'tell application \"System Events\" to set dark mode to true'"),
+                                ("Bash", "defaults write -g AppleShowAllExtensions -bool true"),
+                                ("mcp__claude_ai_Trello__trelloWriteCard", "card"),
+                                ("mcp__claude_ai_Notion__notion-create-pages", "page")] {
+            #expect(!MacAssistant.isDestructive(request(tool, summary)), "\(summary)")
+        }
+        for (tool, summary) in [("Bash", "rm -rf ~/Downloads/old"), ("Bash", "rm notes.txt"), ("Bash", "sudo pmset sleepnow"),
+                                ("Bash", "git push origin main"), ("Bash", "brew install ffmpeg"),
+                                ("mcp__claude_ai_Notion__notion-delete-pages", "page")] {
+            #expect(MacAssistant.isDestructive(request(tool, summary)), "\(summary)")
+        }
+    }
+
     @Test func statusLinesSayWhatItsDoing() {
         let describe = { (tool: String, input: [String: Any]) in MacAssistant.StatusReader.describe(tool: tool, input: input) }
         #expect(describe("Bash", ["command": "open -a Spotify"]) == "Opening Spotify")

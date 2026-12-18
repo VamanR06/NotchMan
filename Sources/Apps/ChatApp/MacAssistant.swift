@@ -111,6 +111,22 @@ final class MacAssistant {
         return !writeWords.contains { action.contains($0) }
     }
 
+    /// Settings → General → Voice → "Do it runs without asking": everything runs straight away except what
+    /// `isDestructive` catches.
+    static let autoApproveKey = "assistant.autoApprove"
+
+    static var autoApproves: Bool { UserDefaults.standard.bool(forKey: autoApproveKey) }
+
+    /// What still asks with "runs without asking" on: deleting, administrator, pushing or discarding work,
+    /// installing, disks (see `VoiceRouting.isRiskyCommand` and `ApprovalRequest.risk`), and connector tools that
+    /// delete or remove.
+    static func isDestructive(_ request: ApprovalRequest) -> Bool {
+        if request.risk != nil { return true }
+        if request.toolName == "Bash" { return VoiceRouting.isRiskyCommand(request.summary) }
+        let action = (request.toolName.components(separatedBy: "__").last ?? "").lowercased()
+        return ["delete", "remove", "archive", "trash"].contains { action.contains($0) }
+    }
+
     /// What "Always" remembers: the exact command for Bash, the tool for MCP.
     static func alwaysKey(tool: String, summary: String) -> String {
         tool == "Bash" ? "Bash:" + summary : tool
@@ -211,7 +227,8 @@ extension ChatApp {
         if (request.toolName == "Bash" && (MacAssistant.runsWithoutAsking(request.summary)
                                            || ScreenLook.isScreenshot(request.summary)))
             || MacAssistant.connectorToolOnlyReads(request.toolName)
-            || MacAssistant.alwaysAllowed.contains(key) {
+            || MacAssistant.alwaysAllowed.contains(key)
+            || (MacAssistant.autoApproves && !MacAssistant.isDestructive(request)) {
             return .json(MacAssistant.gateOutput(allow: true, reason: "Allowed by NotchMan."))
         }
         var asked = request

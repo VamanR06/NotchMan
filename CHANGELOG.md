@@ -32,7 +32,8 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - **Do it** (command bar, and the default for voice): Claude Code acts on your Mac with `open`, AppleScript and your
   Shortcuts, and on your online services through the connectors you added on claude.ai (Trello, Notion, Google
   Drive, …): "what's next on my Coachbot Trello?". Opening things, running Shortcuts, read-only commands and
-  connector reads (search, read, list) just run; anything else waits in the bar with Allow, Always and Deny. It
+  connector reads (search, read, list) just run; anything else waits in the bar with Allow, Always and Deny,
+  unless Do it runs without asking is on (then only destructive things ask: deleting, sudo, pushing, installing). It
   can't edit files, and it skips your skills and slash commands so it starts sooner. A request within five minutes
   of the last one continues it ("now make it louder").
 
