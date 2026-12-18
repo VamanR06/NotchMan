@@ -145,7 +145,7 @@ public enum VoiceRouting {
     }
 
     /// Lowercased words without punctuation: "Yes." → "yes", "ChatGPT, add…" → "chatgpt add…".
-    static func normalized(_ text: String) -> String {
+    public static func normalized(_ text: String) -> String {
         let kept = text.lowercased().map { $0.isLetter || $0.isNumber || $0 == "'" ? $0 : " " }
         return String(kept).split(separator: " ").joined(separator: " ")
     }
@@ -165,7 +165,18 @@ public enum VoiceRouting {
 
 /// The part of a reply worth saying out loud: no code, Markdown or links, and only its first sentences.
 public enum SpokenText {
-    public static func summary(_ text: String, sentences: Int = 1) -> String {
+    /// The last sentences (where a question usually is).
+    public static func ending(_ text: String, sentences: Int = 2) -> String {
+        var found: [String] = []
+        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { sentence, _, _, _ in
+            if let sentence = sentence?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty {
+                found.append(sentence)
+            }
+        }
+        return found.suffix(sentences).joined(separator: " ")
+    }
+
+    public static func summary(_ text: String, sentences: Int = 8) -> String {
         var text = text
         // Fenced code blocks, then inline code, links (keep their text), bare URLs, Markdown marks.
         let replacements: [(String, String)] = [

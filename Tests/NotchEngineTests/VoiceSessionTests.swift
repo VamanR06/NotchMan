@@ -161,6 +161,16 @@ import Testing
     }
 }
 
+@MainActor @Suite struct EchoTests {
+    @Test func itsOwnWordsAreNotYou() {
+        let said = "Subtract 7 from both sides to get 3x equals 24, then divide by 3, so x equals 8. Want another one?"
+        #expect(NotchEngine.isEcho("divide by 3 so x equals 8", of: said))
+        #expect(NotchEngine.isEcho("want another one", of: said))
+        #expect(!NotchEngine.isEcho("why do you subtract first", of: said), "a real follow-up")
+        #expect(!NotchEngine.isEcho("yes", of: said), "too short to call an echo")
+    }
+}
+
 @Suite struct InstalledAppsTests {
     private let apps = ["Spotify", "Google Chrome", "Visual Studio Code", "Notes", "Notion", "Safari", "System Settings"]
         .map { InstalledApps.App(name: $0, url: URL(fileURLWithPath: "/Applications/\($0).app")) }

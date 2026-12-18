@@ -763,9 +763,12 @@ public final class NotchEngine {
             _ = voice.inBackground
             _ = voice.status
             _ = voice.phase
+            _ = voice.reply
+            _ = voice.question
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.fitVoicePanel()
                 if let model = self.voiceModel, model.state == .collapsed {
                     if self.voice.inBackground, self.voice.phase == .working {
                         model.show(NotchTransient(id: "voice-working", systemImage: "waveform",
@@ -778,6 +781,21 @@ public final class NotchEngine {
                 self.watchBackgroundTask()
             }
         }
+    }
+
+    /// The voice panel grows with a longer reply (about 60 characters a line at its width), up to a limit.
+    private func fitVoicePanel() {
+        guard let model = voiceModel else { return }
+        let text: String
+        switch voice.phase {
+        case .answered: text = voice.reply
+        case .listening: text = voice.question.isEmpty ? "" : "\n\n"
+        default: text = ""
+        }
+        let lines = text.isEmpty ? 0 : text.split(separator: "\n").reduce(0) { $0 + max(1, ($1.count + 59) / 60) }
+        let height = min(NotchViewModel.maxVoiceHeight, max(NotchViewModel.voiceSize.height, CGFloat(lines) * 23 + 64))
+        guard abs(model.voiceContentHeight - height) > 1 else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) { model.voiceContentHeight = height }
     }
 
     /// A task you sent out of sight that stops to ask (Allow / Deny): bring its panel back so you can answer.
@@ -876,7 +894,13 @@ public final class NotchEngine {
             if partOfRequest {
                 self.piecesPending -= 1
                 guard self.utteranceOpen else { return }
-                self.utterance = Self.join(self.utterance, self.piece(of: text, phrase: id))
+                let piece = self.piece(of: text, phrase: id)
+                // Its own words, picked up by the mic: not you.
+                if self.followUpListening, Self.isEcho(piece, of: self.voice.question) {
+                    self.voice.live = self.utterance
+                    return self.waitForMore()
+                }
+                self.utterance = Self.join(self.utterance, piece)
                 self.voice.live = self.utterance
                 Self.log.notice("Wake: phrase \(id) added; request is \(self.utterance.count) characters")
                 self.waitForMore()
@@ -896,6 +920,16 @@ public final class NotchEngine {
         id == wakePhraseID ? (WakeWord.after(text) ?? text) : text
     }
 
+    /// Mostly words of what it just said (three words or more): the mic hearing its own voice.
+    static func isEcho(_ heard: String, of said: String) -> Bool {
+        let words = { (text: String) in VoiceRouting.normalized(text).split(separator: " ").map(String.init) }
+        let heardWords = words(heard)
+        guard heardWords.count >= 3 else { return false }
+        let saidWords = Set(words(said))
+        let overlap = heardWords.filter(saidWords.contains).count
+        return Double(overlap) / Double(heardWords.count) >= 0.7
+    }
+
     static func join(_ a: String, _ b: String) -> String {
         [a, b].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
@@ -910,9 +944,13 @@ public final class NotchEngine {
     private func listenForFollowUp() {
         followUpTask?.cancel()
         followUpTask = Task { [weak self] in
-            for _ in 0..<600 where Speaker.shared.isSpeaking {
+            // Not until it's finished saying all of it, and a beat after (so the room's echo of its last words
+            // isn't taken for you).
+            for _ in 0..<1200 where Speaker.shared.isSpeaking {
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Speaker.shared.isSpeaking else { return }
             guard let self, !Task.isCancelled, let followUp = self.voice.followUp, !self.hold.isDown,
                   !self.capture.isRecording, !self.utteranceOpen else { return }
             // Only while you can see it: its panel is open (or, for a chat's question, the chat).

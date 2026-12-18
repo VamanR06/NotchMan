@@ -37,7 +37,7 @@ struct VoicePanel: View {
         VStack(alignment: .leading, spacing: 8) {
             if !session.question.isEmpty {
                 // Answering its question: the question stays in view.
-                Text(SpokenText.summary(session.question, sentences: 2))
+                Text(SpokenText.ending(session.question, sentences: 2))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(2)
@@ -101,7 +101,9 @@ struct VoicePanel: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
             } else if speaker.isSpeaking, !speaker.transcript.isEmpty {
-                SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
+                ScrollView(.vertical, showsIndicators: false) {
+                    SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
+                }
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     Text(session.reply)
