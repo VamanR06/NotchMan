@@ -98,6 +98,7 @@ public final class NotchEngine {
         }
         WakeListener.shared.onPhrase = { [weak self] id, samples in self?.wakePhrase(id, samples) }
         WakeListener.shared.onPartial = { [weak self] id, samples in self?.wakePartial(id, samples) }
+        WakeListener.shared.onStart = { [weak self] id in self?.wakeStart(id) }
         updateWakeListener()
         watchDecisionsForBackgroundTask()
         huds?.waitForAccessibility()
@@ -763,97 +764,139 @@ public final class NotchEngine {
         }
     }
 
-    /// The phrase being listened to after "Scott" (shown live), and phrases known not to be for us.
-    private var wakePhraseID: Int?
-    private var ignoredPhraseID: Int?
-    private var wakeBusy = false
+    // A spoken request after "Scott" can run over several phrases (you pause, the detector splits it): it stays
+    // open until you've been quiet for `utteranceGap`, and every phrase in that time is part of it.
 
-    /// A phrase in progress. Its first half second decides whether it's for us ("Scott…", or "Scott" said over
-    /// NotchMan talking); if so, the rest shows live as you speak.
+    /// The request so far (without the wake word), while it's open.
+    private var utterance = ""
+    private var utteranceOpen = false
+    /// The phrase now being spoken as part of it, and the one that had the wake word in it.
+    private var utterancePhraseID: Int?
+    private var wakePhraseID: Int?
+    /// Phrases known not to be for us (their first second didn't start with the wake word).
+    private var ignoredPhraseID: Int?
+    /// Finished phrases of the request still being transcribed.
+    private var piecesPending = 0
+    private var wakeBusy = false
+    static let utteranceGap: Duration = .milliseconds(1000)
+    /// After the wake word alone, how long it waits for you to start.
+    static let wakeWait: Duration = .seconds(7)
+
+    /// A phrase started: if a request is open and waiting, it's the next part of it.
+    private func wakeStart(_ id: Int) {
+        guard utteranceOpen, utterancePhraseID == nil, !hold.isDown, !capture.isRecording else { return }
+        utterancePhraseID = id
+        wakeArmed?.cancel()
+        wakeArmed = nil
+    }
+
+    /// A phrase in progress: show it live if it's part of the request; else its first second decides whether it's
+    /// for us ("Scott…", or "Scott" said over NotchMan talking).
     private func wakePartial(_ id: Int, _ samples: [Float]) {
         guard !hold.isDown, !capture.isRecording, ignoredPhraseID != id, !wakeBusy else { return }
-        let waiting = wakeArmed != nil
+        if utteranceOpen, utterancePhraseID != id { return }
         wakeBusy = true
         Task { [weak self] in
             defer { self?.wakeBusy = false }
             guard let self, let text = try? await Transcriber.shared.transcribe(samples), !text.isEmpty else { return }
-            if waiting || self.wakePhraseID == id {
-                // Already listening: show what you're saying.
-                if self.voice.phase == .listening {
-                    self.voice.live = waiting ? text : (WakeWord.after(text) ?? text)
-                }
+            if self.utteranceOpen {
+                guard self.utterancePhraseID == id, self.voice.phase == .listening else { return }
+                self.voice.live = Self.join(self.utterance, self.piece(of: text, phrase: id))
                 return
             }
             if let request = Speaker.shared.isSpeaking ? WakeWord.after(text) : WakeWord.strip(text) {
-                self.wakePhraseID = id
-                self.beginWakeListening(live: request)
+                self.openUtterance(phrase: id)
+                self.voice.live = request
             } else if samples.count > Int(VoiceCapture.sampleRate * 1.2) {
-                self.ignoredPhraseID = id  // not addressed to us; stop transcribing it
+                self.ignoredPhraseID = id  // not for us; stop transcribing it as it goes
             }
         }
     }
 
-    /// A finished phrase: the request after "Scott", or "Scott, …" in one go.
+    /// A finished phrase: the next part of an open request, or "Scott, …" said in one go.
     private func wakePhrase(_ id: Int, _ samples: [Float]) {
         guard !hold.isDown, !capture.isRecording else { return }
-        let waiting = wakeArmed != nil
-        let addressed = wakePhraseID == id
-        if !waiting, !addressed, ignoredPhraseID == id { return }
+        let partOfRequest = utteranceOpen && utterancePhraseID == id
+        if utteranceOpen, !partOfRequest { return }
+        if partOfRequest {
+            utterancePhraseID = nil
+            piecesPending += 1
+        }
         Task { [weak self] in
-            guard let self, let text = try? await Transcriber.shared.transcribe(samples), !text.isEmpty else { return }
-            if waiting {
-                self.endWakeListening()
-                if WakeWord.isStop(text) { return self.stopVoice() }
-                self.voice.live = text
-                self.handleHeard(text)
+            guard let self else { return }
+            let text = (try? await Transcriber.shared.transcribe(samples)) ?? ""
+            if partOfRequest {
+                self.piecesPending -= 1
+                guard self.utteranceOpen else { return }
+                self.utterance = Self.join(self.utterance, self.piece(of: text, phrase: id))
+                self.voice.live = self.utterance
+                Self.log.notice("Wake: phrase \(id) added; request is \(self.utterance.count) characters")
+                self.waitForMore()
                 return
             }
-            let request = addressed || Speaker.shared.isSpeaking ? WakeWord.after(text) : WakeWord.strip(text)
-            guard let request else {
-                if addressed { self.endWakeListening(); self.cancelTalking() }
-                return
-            }
-            self.wakePhraseID = nil
-            if WakeWord.isStop(request) { return self.stopVoice() }
-            if request.isEmpty {
-                // "Scott": wait for the request (the next phrase).
-                self.beginWakeListening(live: "")
-                self.armForNextPhrase()
-            } else {
-                self.endWakeListening()
-                self.voice.live = request
-                self.handleHeard(request)
-            }
+            guard !text.isEmpty,
+                  let request = Speaker.shared.isSpeaking ? WakeWord.after(text) : WakeWord.strip(text) else { return }
+            self.openUtterance(phrase: nil)
+            self.utterance = request
+            self.voice.live = request
+            self.waitForMore()
         }
     }
 
-    /// "Scott" heard: quiet, and open the notch listening.
-    private func beginWakeListening(live: String) {
+    /// The words of a phrase that belong to the request: after the wake word, in the phrase that had it.
+    private func piece(of text: String, phrase id: Int) -> String {
+        id == wakePhraseID ? (WakeWord.after(text) ?? text) : text
+    }
+
+    static func join(_ a: String, _ b: String) -> String {
+        [a, b].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// "Scott" heard: quiet, open the notch listening, and start a request.
+    private func openUtterance(phrase id: Int?) {
+        Self.log.notice("Wake: heard the wake word (phrase \(id.map(String.init) ?? "final", privacy: .public))")
         Speaker.shared.clear()
         guard let model = attentionTarget else { return }
+        utteranceOpen = true
+        utterance = ""
+        utterancePhraseID = id
+        wakePhraseID = id
         voiceModel = model
-        if voice.phase != .listening {
-            voice.startListening()
-            voice.level = { WakeListener.shared.level }
-        }
-        voice.live = live
+        voice.startListening()
+        voice.level = { WakeListener.shared.level }
         presentVoice(.panel)
     }
 
-    private func armForNextPhrase() {
+    /// Between phrases: wait a moment for you to go on; quiet that long ends the request (much longer if you've
+    /// only said the wake word).
+    private func waitForMore() {
+        guard utteranceOpen, utterancePhraseID == nil, piecesPending == 0 else { return }
         wakeArmed?.cancel()
+        let wait = utterance.isEmpty ? Self.wakeWait : Self.utteranceGap
         wakeArmed = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(7))
-            guard !Task.isCancelled, let self else { return }
-            self.wakeArmed = nil
-            if self.voice.phase == .listening, !self.capture.isRecording { self.stopVoice() }
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self, self.utteranceOpen, self.utterancePhraseID == nil else { return }
+            self.finishUtterance()
         }
+    }
+
+    private func finishUtterance() {
+        let request = utterance
+        Self.log.notice("Wake: request done, \(request.count) characters")
+        endWakeListening()
+        if request.isEmpty || WakeWord.isStop(request) { return stopVoice() }
+        voice.live = request
+        handleHeard(request)
     }
 
     private func endWakeListening() {
         wakeArmed?.cancel()
         wakeArmed = nil
+        utteranceOpen = false
+        utterance = ""
+        utterancePhraseID = nil
         wakePhraseID = nil
+        piecesPending = 0
     }
 
     /// "Scott, stop": quiet, and close the panel if it's showing.

@@ -16,6 +16,8 @@ public final class WakeListener {
     public private(set) var level: Double = 0
     /// A phrase finished (its number, and 16 kHz mono samples).
     @ObservationIgnored public var onPhrase: (Int, [Float]) -> Void = { _, _ in }
+    /// A phrase started (its number), before any of it can be transcribed.
+    @ObservationIgnored public var onStart: (Int) -> Void = { _ in }
     /// A phrase still being spoken, so far (about every half second): for the live transcript, and to hear the
     /// wake word while NotchMan is talking.
     @ObservationIgnored public var onPartial: (Int, [Float]) -> Void = { _, _ in }
@@ -30,7 +32,9 @@ public final class WakeListener {
     public func start() async throws {
         guard !isRunning else { return }
         guard await VoiceCapture.requestAccess() else { throw VoiceCapture.CaptureError.denied }
-        let vad = try await Task.detached { try await VadManager() }.value
+        // Silero's usual threshold (FluidAudio's default of 0.85 misses quieter, farther-away speech and chops
+        // sentences where its confidence dips).
+        let vad = try await Task.detached { try await VadManager(config: VadConfig(defaultThreshold: 0.5)) }.value
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceCapture.CaptureError.noInput }
@@ -54,6 +58,7 @@ public final class WakeListener {
         worker = Task.detached { [weak self] in
             await Self.segment(stream, vad: vad,
                                level: { rms in Task { @MainActor in self?.update(level: rms) } },
+                               start: { id in Task { @MainActor in self?.onStart(id) } },
                                partial: { id, samples in Task { @MainActor in self?.onPartial(id, samples) } },
                                phrase: { id, samples in Task { @MainActor in self?.onPhrase(id, samples) } })
         }
@@ -88,13 +93,14 @@ public final class WakeListener {
 
     /// Cuts the stream into phrases: VAD over 4096-sample chunks; a phrase keeps a little audio from before it
     /// started (the first syllable of "Scott") and ends after half a second of quiet.
-    nonisolated static func segment(_ stream: AsyncStream<[Float]>, vad: VadManager,
+    nonisolated static func segment(_ stream: AsyncStream<[Float]>, vad: VadManager, minSilence: Double = 0.8,
                                     level: @escaping @Sendable (Float) -> Void,
+                                    start: @escaping @Sendable (Int) -> Void = { _ in },
                                     partial: @escaping @Sendable (Int, [Float]) -> Void = { _, _ in },
                                     phrase: @escaping @Sendable (Int, [Float]) -> Void) async {
         let chunkSize = VadManager.chunkSize
-        let config = VadSegmentationConfig(minSpeechDuration: 0.2, minSilenceDuration: 0.5, maxSpeechDuration: 12,
-                                           speechPadding: 0.15)
+        let config = VadSegmentationConfig(minSpeechDuration: 0.2, minSilenceDuration: minSilence, maxSpeechDuration: 14,
+                                           speechPadding: 0.25)
         var state = await vad.makeStreamState()
         var pending: [Float] = []
         var previous: [Float] = []
@@ -118,6 +124,7 @@ public final class WakeListener {
                         number += 1
                         chunksInPhrase = 1
                         current = previous + chunk
+                        start(number)
                     } else if event.isEnd, let finished = current {
                         current = nil
                         phrase(number, finished)

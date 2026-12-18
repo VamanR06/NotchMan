@@ -228,7 +228,7 @@ final class VoiceSession {
         let request = CommandRouting.request(query: text, actions: actions, context: .current(), redactor: Jev.redactor())
         guard let answers = try? await Jev.ask(state: request.state, questions: request.questions, timeout: jevBudget),
               let reading = CommandRouting.interpret(answers, actions: actions, options: request.options),
-              reading.confidence >= 0.7,
+              reading.confidence >= 0.8,
               let action = actions.first(where: { $0.id == reading.actionID }) else { return nil }
         return (reading, action)
     }
