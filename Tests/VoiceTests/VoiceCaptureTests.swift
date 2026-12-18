@@ -33,6 +33,14 @@ import Testing
         #expect(sink.take().count > 3000)
     }
 
+    /// FluidAudio asserts its rules when the settings are made; breaking one crashed NotchMan at launch.
+    @Test func phraseCuttingSettingsAreValid() {
+        let config = WakeListener.segmentation()
+        #expect(config.speechPadding <= config.minSpeechDuration)
+        #expect(config.minSilenceDuration <= config.maxSpeechDuration)
+        #expect(config.minSpeechDuration <= config.maxSpeechDuration)
+    }
+
     @Test func convertsToSixteenKilohertzMono() throws {
         let source = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2,
                                                 interleaved: false))

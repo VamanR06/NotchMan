@@ -91,6 +91,14 @@ public final class WakeListener {
         }
     }
 
+    /// How phrases are cut: a phrase is at least 0.25 s, keeps 0.25 s of audio either side, and ends after
+    /// `minSilence` of quiet. FluidAudio asserts the padding is no longer than the shortest phrase (a debug build
+    /// traps otherwise).
+    nonisolated static func segmentation(minSilence: Double = 0.8) -> VadSegmentationConfig {
+        VadSegmentationConfig(minSpeechDuration: 0.25, minSilenceDuration: minSilence, maxSpeechDuration: 14,
+                              speechPadding: 0.25)
+    }
+
     /// Cuts the stream into phrases: VAD over 4096-sample chunks; a phrase keeps a little audio from before it
     /// started (the first syllable of "Scott") and ends after half a second of quiet.
     nonisolated static func segment(_ stream: AsyncStream<[Float]>, vad: VadManager, minSilence: Double = 0.8,
@@ -99,8 +107,7 @@ public final class WakeListener {
                                     partial: @escaping @Sendable (Int, [Float]) -> Void = { _, _ in },
                                     phrase: @escaping @Sendable (Int, [Float]) -> Void) async {
         let chunkSize = VadManager.chunkSize
-        let config = VadSegmentationConfig(minSpeechDuration: 0.2, minSilenceDuration: minSilence, maxSpeechDuration: 14,
-                                           speechPadding: 0.25)
+        let config = segmentation(minSilence: minSilence)
         var state = await vad.makeStreamState()
         var pending: [Float] = []
         var previous: [Float] = []
