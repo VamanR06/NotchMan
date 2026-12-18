@@ -42,6 +42,10 @@ final class VoiceSession {
     private(set) var status = ""
     /// You closed the notch while it was working: it carries on, and says when it's done (Esc cancels instead).
     private(set) var inBackground = false
+    /// It finished while hidden and you haven't looked yet: opening the notch shows it.
+    private(set) var unseenResult = false
+    /// Opening the notch should show this request (it's still working, or finished out of sight).
+    var showsOnReopen: Bool { inBackground || unseenResult }
     /// A quick result shown in the panel with this symbol ("Spotify" with the app icon).
     private(set) var resultSymbol: String?
     /// The microphone level for the waveform (the held key's recording, or the always-on listener).
@@ -76,7 +80,10 @@ final class VoiceSession {
     }
 
     /// Its panel is showing again: the result shows there, not as a badge.
-    func cameBack() { inBackground = false }
+    func cameBack() {
+        inBackground = false
+        unseenResult = false
+    }
 
     /// The notch closed while a task runs: keep going, out of sight.
     func continueInBackground() {
@@ -94,6 +101,7 @@ final class VoiceSession {
         task = nil
         proposal = nil
         inBackground = false
+        unseenResult = false
         phase = .idle
     }
 
@@ -189,8 +197,9 @@ final class VoiceSession {
                     self.reply = text
                     self.phase = .answered
                     if self.inBackground {
-                        // Out of sight: a short badge, and the reply read out.
+                        // Out of sight: a short badge, and the reply read out; opening the notch shows it all.
                         self.inBackground = false
+                        self.unseenResult = true
                         let short = SpokenText.summary(text, sentences: 1)
                         self.present(.badge(NotchTransient(id: "voice", systemImage: "checkmark.circle.fill",
                                                            text: short.count > 42 ? String(short.prefix(40)) + "…" : short,
@@ -203,6 +212,7 @@ final class VoiceSession {
                     self?.phase = .failed(error.localizedDescription)
                     if self?.inBackground == true {
                         self?.inBackground = false
+                        self?.unseenResult = true
                         self?.present(.badge(NotchTransient(id: "voice", systemImage: "exclamationmark.triangle.fill",
                                                             text: "Couldn't do that", tint: .orange, duration: 3)))
                     }

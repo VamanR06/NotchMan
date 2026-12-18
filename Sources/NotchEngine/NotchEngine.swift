@@ -101,6 +101,7 @@ public final class NotchEngine {
         WakeListener.shared.onStart = { [weak self] id in self?.wakeStart(id) }
         updateWakeListener()
         watchDecisionsForBackgroundTask()
+        watchBackgroundTask()
         huds?.waitForAccessibility()
         NotchFocus.startWatchingPopups { $0 is NotchPanel }
 
@@ -274,7 +275,10 @@ public final class NotchEngine {
             model.adopt(selectedAppID: other.selectedAppID, isPinned: other.isPinned)
         }
         model.onSharedChange = { [weak self] changed in self?.syncNotches(from: changed) }
-        model.onExpand = { [weak self] opened in self?.closeNotches(except: opened) }
+        model.onExpand = { [weak self] opened in
+            self?.closeNotches(except: opened)
+            self?.reopenVoiceIfNeeded(on: opened)
+        }
         model.chooseOpening = { [weak self] current in await self?.chooseOpening(current: current) }
         // A nonactivating panel can take typing without making NotchMan the active app, so the app you were
         // in stays active and gets the keyboard back as soon as the notch closes. Hovering makes it key, as do a
@@ -729,6 +733,42 @@ public final class NotchEngine {
             endWakeListening()
         } else {
             cancelTalking()
+        }
+    }
+
+    /// Opening the notch while a spoken request works out of sight (or finished there, unseen) shows its panel:
+    /// what it's doing, or what it found.
+    private func reopenVoiceIfNeeded(on model: NotchViewModel) {
+        guard voice.showsOnReopen, !model.isVoiceShown else { return }
+        voiceModel = model
+        model.hideTransient()
+        voice.cameBack()
+        model.isLauncherOpen = false
+        model.isCommandBarShown = false
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { model.isVoiceShown = true }
+    }
+
+    /// While a request works out of sight: its current step beside the closed notch ("Reading Trello"), so you can
+    /// see it's still going; a click or hover brings the whole panel back.
+    private func watchBackgroundTask() {
+        withObservationTracking {
+            _ = voice.inBackground
+            _ = voice.status
+            _ = voice.phase
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let model = self.voiceModel, model.state == .collapsed {
+                    if self.voice.inBackground, self.voice.phase == .working {
+                        model.show(NotchTransient(id: "voice-working", systemImage: "waveform",
+                                                  text: self.voice.status.isEmpty ? "Working" : self.voice.status,
+                                                  tint: .accentColor, duration: 3600))
+                    } else if model.transient?.id == "voice-working" {
+                        model.hideTransient()
+                    }
+                }
+                self.watchBackgroundTask()
+            }
         }
     }
 

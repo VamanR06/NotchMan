@@ -64,6 +64,36 @@ import Testing
         #expect(log.spoken == ["Dark mode is on."], "the reply is read out")
     }
 
+    @Test func aTaskHiddenByClickingAwayComesBackWhenYouReopen() async throws {
+        let log = Log()
+        let session = session(log)
+        let release = AsyncStream<Void>.makeStream()
+        session.commands = { _ in
+            NotchCommands(fallbacks: [CommandItem(id: VoiceRouting.doItRow, title: "Do it", symbol: "wand.and.stars",
+                                                  kind: "Claude", answer: { progress in
+                progress("Reading Trello")
+                for await _ in release.stream { break }
+                return "Moved it to Doing."
+            })])
+        }
+        session.handle("move the top card to doing")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(session.status == "Reading Trello")
+        session.continueInBackground()  // clicked outside
+        #expect(session.showsOnReopen, "still working: reopening shows it")
+        session.cameBack()
+        #expect(!session.showsOnReopen)
+        session.continueInBackground()
+        release.continuation.yield()
+        for _ in 0..<100 where session.phase != .answered { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(log.shown.last == "badge:Moved it to Doing.", "a badge says it's done")
+        #expect(log.spoken == ["Moved it to Doing."])
+        #expect(session.showsOnReopen, "finished unseen: reopening shows the result")
+        session.cameBack()
+        #expect(!session.showsOnReopen)
+        #expect(session.reply == "Moved it to Doing.")
+    }
+
     @Test func aChatGoesToItsTab() {
         let log = Log()
         let session = session(log)
