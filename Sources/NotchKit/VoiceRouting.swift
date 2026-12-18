@@ -165,7 +165,7 @@ public enum VoiceRouting {
 
 /// The part of a reply worth saying out loud: no code, Markdown or links, and only its first sentences.
 public enum SpokenText {
-    public static func summary(_ text: String, sentences: Int = 2) -> String {
+    public static func summary(_ text: String, sentences: Int = 1) -> String {
         var text = text
         // Fenced code blocks, then inline code, links (keep their text), bare URLs, Markdown marks.
         let replacements: [(String, String)] = [

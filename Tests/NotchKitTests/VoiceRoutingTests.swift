@@ -133,11 +133,13 @@ import Testing
             ```
             Anything else?
             """
-        #expect(SpokenText.summary(reply) == "Done I turned on dark mode with . See the docs for more.")
+        #expect(SpokenText.summary(reply, sentences: 2) == "Done I turned on dark mode with . See the docs for more.")
+        #expect(SpokenText.summary(reply) == "Done I turned on dark mode with .", "one sentence by default")
     }
 
     @Test func keepsTheFirstSentences() {
-        #expect(SpokenText.summary("One. Two! Three? Four.") == "One. Two!")
+        #expect(SpokenText.summary("One. Two! Three? Four.", sentences: 2) == "One. Two!")
+        #expect(SpokenText.summary("One. Two! Three? Four.") == "One.")
         #expect(SpokenText.summary("One. Two. Three.", sentences: 1) == "One.")
         #expect(SpokenText.summary("") == "")
     }

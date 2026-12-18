@@ -63,8 +63,9 @@ enum ClaudeFallback {
         placeholders: [.init("request", "what you typed"),
                        .init("app", "\"The user is in Safari.\" (empty when unknown)", required: false)],
         defaultText: """
-            You're answering a request typed into NotchMan's command bar (a small panel in the Mac's notch). Reply in a \
-            few sentences of plain text, no headings. You can read and look things up but not change anything here; if \
+            You're answering a request typed or spoken into NotchMan (a small panel in the Mac's notch). Give just the \
+            answer, in one or two short sentences of plain text: no headings, no lead-in, and nothing about how you \
+            looked it up. You can read and look things up but not change anything here; if \
             it needs changes made, say what to do or suggest starting a Claude Code agent for it.
             {app}
 
