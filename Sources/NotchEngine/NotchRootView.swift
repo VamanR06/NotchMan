@@ -1,9 +1,12 @@
 import SwiftUI
 import NotchKit
+import Voice
 
 struct NotchRootView: View {
     let model: NotchViewModel
     let commandBar: CommandBarModel
+    let voice: VoiceSession
+    let capture: VoiceCapture
     let openSettings: () -> Void
     let openCommandBar: () -> Void
     let closeCommandBar: () -> Void
@@ -108,7 +111,22 @@ struct NotchRootView: View {
             .clipped()
     }
 
-    private var expandedContent: some View {
+    @ViewBuilder private var expandedContent: some View {
+        if model.isVoiceShown {
+            // Talking to it: nothing but the voice panel, in a small notch.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: model.geometry.notchSize.height)
+                VoicePanel(session: voice, capture: capture)
+            }
+            .padding(.horizontal, model.expandedSideInset)
+            .padding(.bottom, model.expandedBottomPadding)
+            .transition(.opacity)
+        } else {
+            appContent
+        }
+    }
+
+    private var appContent: some View {
         VStack(spacing: 0) {
             // Top row sits beside the physical notch; the center stays empty.
             HStack(spacing: 0) {

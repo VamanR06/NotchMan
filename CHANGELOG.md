@@ -6,7 +6,39 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+### Added
+- **Talk to the notch.** Hold ⌥Space, speak, let go, or say "Scott, …" (Listen for "Scott" in Settings → General →
+  Voice: an always-on mic with on-device speech detection; only phrases starting with the name are acted on). A tap
+  still opens the command bar. The notch opens small with a Listening waveform and your words as you say them;
+  then one status line while it works ("Reading Trello"), then the reply, lighting up as it's spoken. Esc cancels;
+  a click outside hides it and lets a task finish (a badge and the spoken reply say when it's done). "Scott" while
+  it's talking interrupts it and listens. After every answer it listens a few seconds for more: an answer to its
+  question goes straight back (Do it or the same ChatGPT conversation), anything else carries the conversation on.
+  Do it can see your screen: a screenshot of the display the mouse is on when you ask about it ("the problem on my
+  screen"), or one it takes itself when it needs to; deleted when the request is done. ChatGPT named anywhere in a request ("the resume I
+  made on chat") opens that conversation by its title, or asks ChatGPT; Do it hands back requests about your
+  ChatGPT history. What you say is transcribed on this Mac by Parakeet (a one-time download of about 500 MB) and then:
+  - "open Spotify", "quit Slack": instantly, matched against your installed apps (apps are in the command bar now
+    too).
+  - "hey chat, …" or "ChatGPT, …" sends it in the ChatGPT tab (in your default ChatGPT project, if you set one), so
+    your ChatGPT connectors work, and its reply is read out when it lands. A request that mentions a service listed
+    in Settings → Voice (one only ChatGPT is connected to) goes there too, without "hey chat".
+  - "ask Claude …" answers in the bar; "start an agent to …" starts a Claude Code agent (still asks for Return).
+  - "yes" / "no" answers the approval that's waiting. A bare "yes" never allows a risky command (deleting, pushing,
+    installing, sudo); say "approve <project>" for those.
+  - Anything else: Jev (if connected) gets 0.6 s to match it to one of NotchMan's own actions; otherwise **Do it**.
+  Replies to what you said are spoken (first sentence or two) by Kokoro-82M on this Mac (a one-time download of
+  about 425 MB; the system voice speaks until it's ready), with a voice you can pick in Settings.
+- **Do it** (command bar, and the default for voice): Claude Code acts on your Mac with `open`, AppleScript and your
+  Shortcuts, and on your online services through the connectors you added on claude.ai (Trello, Notion, Google
+  Drive, …): "what's next on my Coachbot Trello?". Opening things, running Shortcuts, read-only commands and
+  connector reads (search, read, list) just run; anything else waits in the bar with Allow, Always and Deny,
+  unless Do it runs without asking is on (then only destructive things ask: deleting, sudo, pushing, installing). It
+  can't edit files, and it skips your skills and slash commands so it starts sooner. A request within five minutes
+  of the last one continues it ("now make it louder").
+
 ### Changed
+- **Ask in a ChatGPT / Claude chat** from the command bar starts in your default project for that site, if you set one.
 - **Every project shows as its folder on the Overview.** A project with one session used to show as just that
   session, with the project's name in small text under it. Now it shows as its folder, open, with the session inside.
 

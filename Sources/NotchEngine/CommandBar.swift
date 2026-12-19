@@ -253,7 +253,7 @@ struct CommandBarView: View {
             Text(JevSettings.isAvailable
                  ? "Or describe what you want: “approve the agent in NotchMan”, “check off call recruiter”."
                  : "Connect Jev in Settings → Intelligence to describe what you want in your own words.")
-            Text("↑↓ to choose · Return to run · Esc to close")
+            Text("↑↓ to choose · Return to run · Esc to close · hold \(HotKey.preset.title) to talk")
         }
         .font(.system(size: 11))
         .foregroundStyle(.white.opacity(0.45))
@@ -280,12 +280,16 @@ private struct AnswerView: View {
                     if let text = answer.text, !text.isEmpty {
                         Text(text).textSelection(.enabled)
                     }
+                    ForEach(PendingDecisions.shared.forCommandBar) { decision in
+                        DecisionChip(decision: decision)
+                    }
                     if let error = answer.error {
                         Text(error).foregroundStyle(.orange)
                     } else if answer.isLoading {
                         HStack(spacing: 6) {
                             NotchSpinner(size: 11, lineWidth: 1.6)
-                            Text(answer.text?.isEmpty == false ? "Still going… (Esc stops)" : "Thinking… (Esc stops)")
+                            Text(!PendingDecisions.shared.forCommandBar.isEmpty ? "Waiting for you"
+                                 : answer.text?.isEmpty == false ? "Still going… (Esc stops)" : "Thinking… (Esc stops)")
                                 .foregroundStyle(.white.opacity(0.5))
                         }
                     }

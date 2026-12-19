@@ -63,8 +63,9 @@ enum ClaudeFallback {
         placeholders: [.init("request", "what you typed"),
                        .init("app", "\"The user is in Safari.\" (empty when unknown)", required: false)],
         defaultText: """
-            You're answering a request typed into NotchMan's command bar (a small panel in the Mac's notch). Reply in a \
-            few sentences of plain text, no headings. You can read and look things up but not change anything here; if \
+            You're answering a request typed or spoken into NotchMan (a small panel in the Mac's notch). Give just the \
+            answer in plain text: one sentence for a fact, a complete step-by-step explanation when it needs one. No \
+            headings, no lead-in, and nothing about how you looked it up. You can read and look things up but not change anything here; if \
             it needs changes made, say what to do or suggest starting a Claude Code agent for it.
             {app}
 
@@ -87,6 +88,11 @@ extension ChatApp {
         let folder = ClaudeFallback.agentFolder(for: agentMonitor?.agents ?? [])
         let project = (folder as NSString).lastPathComponent
         return [
+            CommandItem(id: VoiceRouting.doItRow, title: "Do it: “\(text)”", subtitle: "Claude on your Mac · asks before changing anything",
+                        symbol: "wand.and.stars", kind: "Claude", answer: { [weak self] progress in
+                guard let self else { return "" }
+                return try await self.doIt(text, progress: progress)
+            }),
             CommandItem(id: "claude.ask", title: "Ask Claude: “\(text)”", subtitle: "Answered here · can read, can't change anything",
                         symbol: "sparkle", kind: "Claude", answer: { [weak self] progress in
                 guard let self else { return "" }
@@ -98,12 +104,15 @@ extension ChatApp {
                 return try await self.askChatGPT(text, progress: progress)
             }),
             CommandItem(id: "chat.chatgpt", title: "Ask in a ChatGPT chat: “\(text)”", subtitle: "Sends it in the ChatGPT tab",
-                        symbol: "bubble.left", kind: "Chat", revealsApp: id) {
-                AskAI.shared.send(text, service: ChatService.chatgpt.rawValue, submit: true)
+                        symbol: "bubble.left", kind: "Chat", revealsApp: id) { [weak self] in
+                // A conversation it names ("the resume I made on chat") opens; else a new chat, in your default
+                // ChatGPT project if you set one (its connectors can be turned on there).
+                self?.handToChatGPT(text)
             },
             CommandItem(id: "chat.claude", title: "Ask in a Claude chat: “\(text)”", subtitle: "Sends it in the Claude tab",
-                        symbol: "bubble.left", kind: "Chat", revealsApp: id) {
-                AskAI.shared.send(text, service: ChatService.claude.rawValue, submit: true)
+                        symbol: "bubble.left", kind: "Chat", revealsApp: id) { [weak self] in
+                AskAI.shared.send(text, service: ChatService.claude.rawValue,
+                                  url: self?.defaultProjects[.claude], submit: true)
             },
             CommandItem(id: "claude.agent", title: "Start a Claude Code agent: “\(text)”",
                         subtitle: "In \(project) · asks before every edit and command", symbol: "terminal", kind: "Claude",

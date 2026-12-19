@@ -28,6 +28,8 @@ final class NotchViewModel {
     var isLauncherOpen = false
     /// The command bar is showing over the selected app.
     var isCommandBarShown = false
+    /// The voice panel (what you said, and the reply) is showing over the app.
+    var isVoiceShown = false
     /// The hotkey opened the notch for the bar, so closing the bar closes the notch too.
     @ObservationIgnored var barOpenedNotch = false
 
@@ -53,6 +55,8 @@ final class NotchViewModel {
     @ObservationIgnored var onWantsKeyboard: (() -> Void)?
     /// The notch closed after it had the keyboard; give it back.
     @ObservationIgnored var onCollapse: (() -> Void)?
+    /// The notch closed, however it closed (stops a reply being read out).
+    @ObservationIgnored var onClosed: (() -> Void)?
     /// The notch has the keyboard this opening (hovering, a click inside or the hotkey); the engine reports it through
     /// `keyboardTaken()` when the window becomes key.
     @ObservationIgnored private(set) var tookKeyboard = false
@@ -218,7 +222,17 @@ final class NotchViewModel {
     }
 
     /// Size of the shape when expanded with the selected app.
+    /// The open notch while you talk to it: just big enough for what you said and the reply.
+    static let voiceSize = CGSize(width: 560, height: 132)
+    /// Taller for a longer reply (set by the engine; at most `maxVoiceHeight`).
+    var voiceContentHeight: CGFloat = NotchViewModel.voiceSize.height
+    static let maxVoiceHeight: CGFloat = 360
+
     var expandedSize: CGSize {
+        if isVoiceShown {
+            return CGSize(width: Self.voiceSize.width,
+                          height: geometry.notchSize.height + voiceContentHeight + expandedBottomPadding)
+        }
         let content = selectedApp?.expandedHeight ?? 120
         let width = selectedApp?.expandedWidth ?? 620
         return CGSize(width: width, height: geometry.notchSize.height + content + expandedBottomPadding)
@@ -423,6 +437,7 @@ final class NotchViewModel {
     }
 
     func collapse() {
+        if state == .expanded { onClosed?() }
         attentionExpansion = false
         // Holds last for one opening: the next time, moving away closes the notch again until re-held.
         heldApps.removeAll()
@@ -431,6 +446,7 @@ final class NotchViewModel {
         selectionGraceRect = nil
         isLauncherOpen = false
         isCommandBarShown = false
+        isVoiceShown = false
         barOpenedNotch = false
         openingChoice?.cancel()
         openingChoice = nil
@@ -473,6 +489,11 @@ final class NotchViewModel {
     // MARK: - Transients
 
     /// Shows `transient` until its duration passes; a newer one replaces it and restarts the timer.
+    func hideTransient() {
+        transientExpiry?.cancel()
+        withAnimation(.easeOut(duration: 0.15)) { transient = nil }
+    }
+
     func show(_ transient: NotchTransient) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { self.transient = transient }
         transientExpiry?.cancel()

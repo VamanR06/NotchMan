@@ -22,7 +22,7 @@ grid of every app with its ⌘-number. The app you're in always keeps a place in
 - [Requirements](#requirements)
 - [Install](#install)
 - [First run and permissions](#first-run-and-permissions)
-- Using NotchMan: [Keyboard](#keyboard) · [System HUDs](#system-huds) · [Today](#today) ·
+- Using NotchMan: [Keyboard](#keyboard) · [Talking to the notch](#talking-to-the-notch) · [System HUDs](#system-huds) · [Today](#today) ·
   [Calendar](#calendar-setup-free) · [Tasks](#tasks-notion) · [Jobs](#jobs-jobmanager) ·
   [Agents & Chat](#agents-claude-code--chatgpt--claude--muse) · [Shelf](#shelf) · [Now Playing](#now-playing) ·
   [Clock](#clock)
@@ -44,7 +44,7 @@ grid of every app with its ⌘-number. The app you're in always keeps a place in
 | **Now Playing** | Spotify controls and playlist browsing |
 | **Clock** | World clocks, timers and a stopwatch |
 
-Also: a global hotkey (**⌥Space**) with full keyboard control, volume/brightness/battery/headphone HUDs in the
+Also: a global hotkey (**⌥Space**) with full keyboard control, hold it to [talk to the notch](#talking-to-the-notch), volume/brightness/battery/headphone HUDs in the
 notch, a notch on every display, and an SDK (`NotchKit`) for writing your own notch apps.
 
 ## Requirements
@@ -105,6 +105,8 @@ feature needs them:
 | **Automation** (Apple Events) | Controlling Spotify; reading your browser's current page to add a job or Autofill a form |
 | **Notifications** | Meeting, agent, timer, chat-reply and download alerts |
 | **Bluetooth** | Showing a HUD when headphones connect |
+| **Microphone** | Hearing you while you hold ⌥Space to talk (or all the time, with Listen for "Scott" on) |
+| **Screen Recording** | Letting Do it see your screen when a request is about it |
 
 ## Keyboard
 
@@ -126,6 +128,9 @@ chat** sends it in that chat's tab, and **Start a Claude Code agent** runs it as
 project that asks before every edit and command (approvals come to the notch; asks for a second Return). Esc
 clears the field, then closes the bar: the notch closes too if ⌥Space opened it, else you're back in the app.
 
+**Do it.** The first row for anything typed hands it to Claude Code to do on your Mac (see
+[Talking to the notch](#talking-to-the-notch)); its reply shows in the bar.
+
 **Opens to what's relevant.** Hovering opens the app that fits the moment instead of the last one: a meeting about
 to start, an approval waiting, the job page your browser is on. With [Jev](#intelligence-jev) connected it weighs
 every app's state with the app you're in and the time of day; without it, only urgent things switch it. Once you've
@@ -134,6 +139,64 @@ picked an app yourself it stays put (Settings → General → Open to what's rel
 Hovering opens the notch ready to type in, while the app you were in stays active. Once you type something in the
 notch it stays open until Esc, the hotkey or a click outside; if you move away without typing, it closes and the
 keyboard goes back to the app you were in.
+
+## Talking to the notch
+
+**Hold ⌥Space, speak, let go**, or say **"Scott, …"** with Listen for "Scott" on (Settings → General → Voice;
+"Scott" alone waits for what you say next). A tap of ⌥Space still opens the command bar.
+
+The notch opens small with a **Listening** waveform, and your words appear as you say them. Then it shows one thing
+at a time: what it's doing ("Reading Trello", "Opening trello.com"), never Claude's running commentary, and then
+the reply, its words lighting up as they're spoken. Quick things ("open Spotify") show a one-line result and close
+by themselves.
+
+- **Esc** cancels: stops the voice and whatever it was doing.
+- **Click outside** (or tap ⌥Space) just hides it: a task keeps going, and when it's done a badge beside the notch
+  shows the result and it's read out. If it needs your OK on the way, the panel comes back.
+- **"Scott" or "hey Scott" while it's talking** stops it and listens. "Scott, stop" just stops it.
+- **After every answer it listens for a few seconds** ("Anything else?"), so you can just keep talking. If it
+  asked you something ("Which card, Deploy or Sentry?"), what you say goes straight back as the answer (a ChatGPT
+  question gets it in the same conversation); otherwise it's a new request that carries on the same conversation.
+  Say nothing and it stops listening, leaving the answer up.
+- **It can see your screen when it needs to.** Ask about "the problem on my screen", "this error", "what I'm
+  looking at", and it takes a screenshot of the display your mouse is on first; for anything else it can take one
+  itself if it decides it needs to. Screenshots go to a private temporary folder, are sent to Claude only with that
+  request, and are deleted when it's done. macOS asks once for Screen Recording.
+
+What you said is transcribed on this Mac, then handled by the fastest thing that can:
+
+| You say | What happens |
+| --- | --- |
+| "open Spotify", "switch to Chrome", "quit Slack" | Instantly, no AI: matched against the apps on this Mac (VS Code, Chrome and other nicknames work) |
+| "hey chat, add call recruiter to my Trello To Do list" | Sent in the ChatGPT tab, in your default ChatGPT project if you set one, so your ChatGPT connectors (Trello and so on) can act. ChatGPT may ask you to confirm in the tab. Its reply is read out when it lands. |
+| "find the resume I made on chat", "what did ChatGPT say about my essay" | ChatGPT named anywhere: a conversation it names (by its title in your Chats list) opens in the ChatGPT tab; otherwise it's asked there. Do it also hands back anything that's really about your ChatGPT history. |
+| "what's next on my coachbot Trello?" | **Do it**, through your claude.ai Trello connector (see below) |
+| "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
+| "start an agent to fix the failing tests" | A Claude Code agent in your latest project, which asks before every edit and command |
+| "yes", "go ahead", "no", "approve bus tracker" | Answers the approval that's waiting. A bare "yes" never allows a risky command; name the project instead. |
+| anything else: "turn on dark mode", "open my resume", "pause the music" | [Jev](#intelligence-jev), if connected, gets 0.6 s to match it to one of NotchMan's own actions (check off a task, move a file, open a session or app); otherwise **Do it** |
+
+**Do it** runs Claude Code (`claude -p`, Sonnet by default) in your home folder with Bash, and can't edit files.
+It reaches your online services through the connectors you've added to Claude on claude.ai (Settings →
+Connectors there): Trello, Notion, Google Drive and so on show up in Claude Code automatically (`claude mcp list`).
+It skips your skills and slash commands so it starts sooner. Opening apps, files and links, running your
+Shortcuts, read-only commands, and connector tools that only read (search, read, list, fetch) run straight away.
+With **Do it runs without asking** on (Settings → General → Voice), everything runs straight away except
+deleting files, administrator commands, pushing or discarding code, installing software, erasing disks and deleting
+in connected apps. With it off, every other command (AppleScript, `defaults write`, …) and every connector change (a new Trello card, a Notion
+edit) waits in the bar with **Allow**, **Always** (remembered for that exact command, or that connector tool) and
+**Deny**, or say "yes" / "no". For a service only your ChatGPT is connected to, say "hey chat", or list it in
+Settings → General → Voice → Send to ChatGPT when I mention. A request within five minutes of the last one continues the
+same conversation. The prompt it reads is in Settings → Prompts.
+
+**Speech stays on your Mac.** Transcription is Parakeet TDT 0.6b v3 on the Neural Engine, through
+[FluidAudio](https://github.com/FluidInference/FluidAudio); the model downloads once (about 500 MB) from Settings →
+General → Voice, or the first time you hold the key. Misheard project and app names are snapped to the ones
+NotchMan knows ("bus trucker" → bus-tracker). Replies to what you said are spoken by
+[Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), also on this Mac (a one-time download of about 425 MB;
+the system voice speaks until it's ready), with the first sentence or two. Pick a voice (Heart, Bella, Michael,
+Adam), switch to the system voices, or turn speaking off in Settings. Esc stops listening or speaking. Both models
+load when NotchMan starts, so the first hold doesn't wait.
 
 ## System HUDs
 
@@ -479,6 +542,9 @@ NotchMan runs entirely on your Mac and has no server of its own.
 - **Claude Code integration is local.** Sessions are read from `claude agents --json`. The optional approval hook
   is an HTTP hook to `127.0.0.1` carrying a secret token, and `~/.claude/settings.json` is backed up before it's
   changed.
+- **Voice is on-device.** The microphone is on only while you hold ⌥Space; audio is transcribed on this Mac and
+  never saved or sent. What happens with the text is up to the route you pick (Do it and Ask Claude go through your
+  own Claude Code; "hey chat" goes to ChatGPT).
 - **Jev is opt-in and redacted.** Nothing goes to TypeSafe until you add an API key (see below).
 - **Logs** go to the unified log under the `com.notchman` subsystem (filter for it in Console.app).
 
@@ -525,6 +591,7 @@ Open `Package.swift` in Xcode to edit and debug. The only dependency is
 | --- | --- |
 | `Sources/NotchKit` | SDK every notch app imports: `NotchApp`, `NotchActivity`, `NotchContext`, `Keychain` |
 | `Sources/NotchEngine` | Host: notch window, geometry, hover, dock, settings window, hotkey, HUDs |
+| `Sources/Voice` | Microphone capture, on-device transcription (FluidAudio), spoken replies |
 | `Sources/Apps/*` | Notch apps (Today, Calendar, Tasks, Jobs, Chat/Agents, Now Playing, Shelf, Clock) |
 | `Sources/NotchMan` | App shell; `AppRegistry.swift` lists the enabled apps in dock order |
 | `Support/Info.plist` | App bundle metadata, including the version |

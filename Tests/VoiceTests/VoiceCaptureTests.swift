@@ -1,0 +1,60 @@
+import AVFoundation
+import Testing
+@testable import Voice
+
+@Suite struct VoiceCaptureTests {
+    @Test func bufferStopsAtItsLimit() {
+        let buffer = SampleBuffer()
+        buffer.append([1, 2, 3], limit: 5)
+        buffer.append([4, 5, 6], limit: 5)
+        #expect(buffer.take() == [1, 2, 3, 4, 5])
+        #expect(buffer.take().isEmpty, "taking empties it")
+    }
+
+    /// AVAudioEngine calls the tap on its own audio queue; a main-actor tap crashed there (1.8.0 before release).
+    @Test func theTapRunsOffTheMainActor() async throws {
+        let source = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1,
+                                                interleaved: false))
+        let target = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1,
+                                                interleaved: false))
+        let converter = try #require(AVAudioConverter(from: source, to: target))
+        let sink = SampleBuffer()
+        let tap = VoiceCapture.tap(converter: converter, target: target, sink: sink, limit: 100_000) { _ in }
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 4800))
+        pcm.frameLength = 4800
+        nonisolated(unsafe) let block = tap
+        nonisolated(unsafe) let buffer = pcm
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue(label: "audio").async {
+                for _ in 0..<3 { block(buffer, AVAudioTime(sampleTime: 0, atRate: 48_000)) }
+                done.resume()
+            }
+        }
+        #expect(sink.take().count > 3000)
+    }
+
+    /// FluidAudio asserts its rules when the settings are made; breaking one crashed NotchMan at launch.
+    @Test func phraseCuttingSettingsAreValid() {
+        let config = WakeListener.segmentation()
+        #expect(config.speechPadding <= config.minSpeechDuration)
+        #expect(config.minSilenceDuration <= config.maxSpeechDuration)
+        #expect(config.minSpeechDuration <= config.maxSpeechDuration)
+    }
+
+    @Test func convertsToSixteenKilohertzMono() throws {
+        let source = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2,
+                                                interleaved: false))
+        let target = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1,
+                                                interleaved: false))
+        let converter = try #require(AVAudioConverter(from: source, to: target))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 4800))
+        pcm.frameLength = 4800
+        for channel in 0..<2 {
+            for frame in 0..<4800 { pcm.floatChannelData![channel][frame] = 0.5 }
+        }
+        // The resampler holds back a few frames each time and hands them over with the next buffer.
+        let samples = (0..<10).flatMap { _ in VoiceCapture.convert(pcm, with: converter, to: target) }
+        #expect(abs(samples.count - 16_000) < 400, "a second at 16 kHz, got \(samples.count)")
+        #expect(VoiceCapture.rms([0.5, -0.5]) == 0.5)
+    }
+}

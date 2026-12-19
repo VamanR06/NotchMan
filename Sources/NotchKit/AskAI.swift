@@ -61,9 +61,11 @@ public final class AskAI {
         deliver?(.chatPrompt(prompt(for: item), service: service, url: project?.url))
     }
 
-    /// Opens a new chat with exactly `text` typed in (no template); with `submit`, sends it too.
-    public func send(_ text: String, service: String, submit: Bool = false) {
-        deliver?(.chatPrompt(text, service: service, submit: submit))
+    /// Opens a new chat (on the page at `url`, such as a project, if given) with exactly `text` typed in (no
+    /// template); with `submit`, sends it too.
+    /// With `here`, it goes into the conversation already open in that tab (a reply), not a new chat.
+    public func send(_ text: String, service: String, url: String? = nil, submit: Bool = false, here: Bool = false) {
+        deliver?(.chatPrompt(text, service: service, url: url, submit: submit, here: here))
     }
 }
 

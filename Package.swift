@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.1
 import PackageDescription
 
 let package = Package(
@@ -11,12 +11,17 @@ let package = Package(
     dependencies: [
         // Terminal emulator for the in-notch Claude Code terminal (MIT).
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", .upToNextMinor(from: "1.20.0")),
+        // On-device speech: Parakeet (speech to text) and Kokoro-82M (spoken replies) on Core ML (Apache-2.0).
+        // Only the TTS trait: no diarization or prebuilt text-normalization binary.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["TTS"]),
     ],
     targets: [
         // SDK that every notch app imports.
         .target(name: "NotchKit"),
         // Host: notch window, hover, dock, settings.
-        .target(name: "NotchEngine", dependencies: ["NotchKit"]),
+        .target(name: "NotchEngine", dependencies: ["NotchKit", "Voice"]),
+        // Talking to the notch: microphone, on-device transcription, spoken replies.
+        .target(name: "Voice", dependencies: ["NotchKit", .product(name: "FluidAudio", package: "FluidAudio")]),
         // Notch apps.
         .target(name: "CalendarApp", dependencies: ["NotchKit"], path: "Sources/Apps/CalendarApp"),
         .target(name: "NowPlayingApp", dependencies: ["NotchKit"], path: "Sources/Apps/NowPlayingApp"),
@@ -36,7 +41,8 @@ let package = Package(
         .testTarget(name: "NotchKitTests", dependencies: ["NotchKit"]),
         .testTarget(name: "NotchModsTests", dependencies: ["NotchMods", "NotchKit"]),
         .testTarget(name: "CalendarAppTests", dependencies: ["CalendarApp"]),
-        .testTarget(name: "NotchEngineTests", dependencies: ["NotchEngine", "NotchKit"]),
+        .testTarget(name: "NotchEngineTests", dependencies: ["NotchEngine", "NotchKit", "Voice"]),
+        .testTarget(name: "VoiceTests", dependencies: ["Voice", "NotchKit"]),
         .testTarget(name: "TasksAppTests", dependencies: ["TasksApp"]),
         .testTarget(name: "JobsAppTests", dependencies: ["JobsApp"]),
         .testTarget(name: "ChatAppTests", dependencies: ["ChatApp"]),

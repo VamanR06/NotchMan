@@ -83,6 +83,8 @@ public final class ChatApp: NotchApp {
         bridgeInstalled = ClaudeBridge.isInstalled()
     }
     @ObservationIgnored private var approvalWaiters: [String: CheckedContinuation<ApprovalDecision, Never>] = [:]
+    /// "Do it" from the command bar and voice (see `MacAssistant`).
+    @ObservationIgnored let macAssistant = MacAssistant()
     /// How long a request waits in the notch before Claude Code asks in its terminal instead.
     var approvalWait: Double = 60 {
         didSet { context?.defaults.set(approvalWait, forKey: "approvalWait") }
@@ -184,6 +186,8 @@ public final class ChatApp: NotchApp {
     @ObservationIgnored private var pendingPrompts: [ChatService: String] = [:]
     /// Prompts to send, not just type in, once the chat page is ready.
     @ObservationIgnored private var pendingSubmits: Set<ChatService> = []
+    /// Chats sent by voice whose reply is read out when it lands.
+    @ObservationIgnored private var speakReplies: Set<ChatService> = []
 
     /// Desktop Safari's user agent: Google sign-in refuses embedded browsers that don't look like one.
     private static let userAgent =
@@ -191,7 +195,9 @@ public final class ChatApp: NotchApp {
 
     public init() {}
 
-    public var prompts: [EditablePrompt] { [ClaudeFallback.answerPrompt, HaikuNote.stuck, HaikuNote.approval] }
+    public var prompts: [EditablePrompt] {
+        [ClaudeFallback.answerPrompt, MacAssistant.prompt, HaikuNote.stuck, HaikuNote.approval]
+    }
 
     public func activate(context: NotchContext) {
         self.context = context
@@ -231,6 +237,10 @@ public final class ChatApp: NotchApp {
         approvalHookInstalled = ApprovalHook.isInstalled(in: ApprovalHook.readSettings())
         HookServer.shared.route("/permission") { [weak self] request in
             await self?.handlePermissionRequest(request.body) ?? .empty
+        }
+        HookServer.shared.route(MacAssistant.gatePath) { [weak self] request in
+            await self?.handleAssistantGate(request.body)
+                ?? .json(MacAssistant.gateOutput(allow: false, reason: "NotchMan isn't ready."))
         }
         startReceivingSessionSignals()
         bridgeInstalled = ClaudeBridge.isInstalled()
@@ -339,12 +349,26 @@ public final class ChatApp: NotchApp {
         }
         guard message.name == NotchMessage.chatPromptName, let text = message.payload["text"] else { return }
         let target = message.payload["service"].flatMap(ChatService.init(rawValue:)) ?? .chatgpt
+        // A reply into the conversation already open there (answering its question): type it in, no new chat.
+        if message.payload["here"] == "1", let view = webViews[target], view.url.flatMap({ target.conversation(at: $0) }) != nil {
+            show(target)
+            pendingPrompts[target] = text
+            if message.payload["submit"] == "1" { pendingSubmits.insert(target) }
+            if NotchSpeech.shared.speakNextChatReply { speakReplies.insert(target) }
+            typePendingPrompt(into: view)
+            return
+        }
         show(target)
         // Backup in case the site's message box can't be filled: just paste.
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         pendingPrompts[target] = text
         if message.payload["submit"] == "1" { pendingSubmits.insert(target) } else { pendingSubmits.remove(target) }
+        if message.payload["submit"] == "1", NotchSpeech.shared.speakNextChatReply {
+            speakReplies.insert(target)
+        } else {
+            speakReplies.remove(target)
+        }
         // A page on the service's own site (e.g. a ChatGPT project) starts the chat there; else a new chat.
         let start = target.page(message.payload["url"]) ?? target.home
         let isNew = webViews[target] == nil
@@ -448,6 +472,7 @@ public final class ChatApp: NotchApp {
             return
         }
         guard let started = busySince.removeValue(forKey: service), !state.aborted else { return }
+        if !state.left, speakReplies.remove(service) != nil { speakLatestReply(service) }
         let url = conversationURL(service, path: state.path)
         if state.left {
             // Still writing in the chat you left. If its stream is still open here, its end comes as `elsewhere`.
@@ -466,6 +491,24 @@ public final class ChatApp: NotchApp {
         }
         guard Date().timeIntervalSince(started) >= Self.notableReplyDuration, !isLooking(at: service) else { return }
         notifyReplied(service, url: url, pageTitle: state.title)
+    }
+
+    /// Reads the newest reply on the page out loud (a chat you sent by voice).
+    private func speakLatestReply(_ service: ChatService) {
+        guard let view = webViews[service] else { return }
+        Task { [weak self] in
+            let text = try? await view.callAsyncJavaScript(ChatService.latestReplyScript, arguments: [:], in: nil,
+                                                           contentWorld: .defaultClient) as? String
+            guard let text, !text.isEmpty else {
+                self?.context?.logger.notice("No reply text to read out on \(service.rawValue, privacy: .public)")
+                return
+            }
+            NotchSpeech.shared.say(reply: text)
+            // It asked you something: listen for the answer, which goes back into this conversation.
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") {
+                NotchSpeech.shared.onChatFollowUp?(service.rawValue)
+            }
+        }
     }
 
     private func notifyReplied(_ service: ChatService, url: URL?, pageTitle: String) {
@@ -768,6 +811,22 @@ public final class ChatApp: NotchApp {
         }
         .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
         NotchBoard.shared.publish(needsYou + approvalBoardItems + working + finished, from: id)
+        publishPendingDecisions()
+    }
+
+    /// Approvals as the command bar and voice see them (a spoken "yes" answers one; the bar shows "Do it"'s own).
+    func publishPendingDecisions() {
+        PendingDecisions.shared.publish(approvals.map { request in
+            PendingDecision(id: request.id, action: request.action, summary: request.summary, project: request.project,
+                            risk: request.risk, alwaysLabel: request.always?.label,
+                            fromCommandBar: macAssistant.waitingIDs.contains(request.id)) { [weak self] answer in
+                switch answer {
+                case .allow: self?.resolveApproval(request.id, .allow)
+                case .always: self?.resolveApproval(request.id, .always)
+                case .deny: self?.resolveApproval(request.id, .deny)
+                }
+            }
+        })
     }
 
     /// Types `text` into the Claude terminal of the open notch workspace for `cwd`, without pressing Return.
@@ -786,16 +845,24 @@ public final class ChatApp: NotchApp {
         // Only sessions we know are background agents, unless asked otherwise; the rest ask in their terminal.
         guard approvalsForAllSessions || agent?.kind == .background else { return .empty }
 
+        let decision = await waitForDecision(on: request, notify: context?.isVisible != true, agentName: agent?.name,
+                                             wait: approvalWait)
+        return ApprovalHook.output(decision, always: request.always).map(HookServer.Response.json) ?? .empty
+    }
+
+    /// Shows `request` (in the notch, and as a notification when `notify`), and waits for Allow / Deny, the wait to
+    /// run out, or the caller to hang up (both of those are `.terminal`).
+    func waitForDecision(on request: ApprovalRequest, notify: Bool, agentName: String? = nil,
+                         wait: Double) async -> ApprovalDecision {
         approvals.append(request)
         publishBoard()
         // On screen already (the Agents app is open): the card is right there, no need for a notification.
-        if context?.isVisible != true {
-            context?.notify(AgentNotifications.approval(request, agentName: agent?.name))
+        if notify {
+            context?.notify(AgentNotifications.approval(request, agentName: agentName))
         }
         context?.requestAttention(.pulse)
 
-        let wait = approvalWait
-        let decision = await withTaskCancellationHandler {
+        return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 approvalWaiters[request.id] = continuation
                 Task { [weak self] in
@@ -807,7 +874,6 @@ public final class ChatApp: NotchApp {
             // Claude Code hung up (interrupted, or its hook timeout passed).
             Task { @MainActor [weak self] in self?.resolveApproval(request.id, .terminal) }
         }
-        return ApprovalHook.output(decision, always: request.always).map(HookServer.Response.json) ?? .empty
     }
 
     func resolveApproval(_ id: String, _ decision: ApprovalDecision) {
