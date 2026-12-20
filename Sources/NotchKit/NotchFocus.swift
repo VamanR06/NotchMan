@@ -93,6 +93,12 @@ public enum NotchFocus {
 
     /// Watches for pop-up windows (AutoFill, its unlock prompt) and gives them the keyboard when they appear,
     /// and logs window/app changes while a pop-up flow is underway, to diagnose focus problems.
+    /// A menu's window (context menus, submenus, pop-up buttons): AppKit's own, at the pop-up menu level.
+    static func isMenuWindow(_ window: NSWindow) -> Bool {
+        window.level.rawValue >= NSWindow.Level.popUpMenu.rawValue
+            || String(describing: type(of: window)).contains("Menu")
+    }
+
     public static func startWatchingPopups(isNotchWindow: @escaping @MainActor (NSWindow) -> Bool) {
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
@@ -109,8 +115,10 @@ public enum NotchFocus {
                     canBecomeKey=\(window.canBecomeKey, privacy: .public) key=\(window.isKeyWindow, privacy: .public) \
                     appActive=\(NSApp.isActive, privacy: .public)
                     """)
-                // A pop-up from notch content that accepts typing gets the keyboard.
-                if !window.styleMask.contains(.titled), window.canBecomeKey, !window.isKeyWindow {
+                // A pop-up from notch content that accepts typing gets the keyboard. Never a menu's own window
+                // (`NSPopupMenuWindow`, which says it can become key): making it key mid-tracking dismisses the
+                // menu, so a right-click menu closed as you moved into its submenu.
+                if !window.styleMask.contains(.titled), window.canBecomeKey, !window.isKeyWindow, !isMenuWindow(window) {
                     if !NSApp.isActive { activateForTyping() }
                     window.makeKeyAndOrderFront(nil)
                 }

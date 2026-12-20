@@ -612,17 +612,19 @@ private struct Pipeline: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(NotchStyle.accent(for: "jobs"))
             Text("\(active)")
-                .font(.system(size: 38, weight: .semibold, design: .rounded))
+                .font(.system(size: 32, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
                 .contentTransition(.numericText())
             Text("in progress")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.6))
             Spacer(minLength: 4)
-            let stages = [JobStatus.applied, .oa, .interview, .accepted, .rejected].filter { (counts[$0] ?? 0) > 0 }
-            ForEach(Array(stride(from: 0, to: stages.count, by: 3)), id: \.self) { start in
-                HStack(spacing: 8) {
-                    ForEach(stages[start..<min(start + 3, stages.count)], id: \.self) { stat($0, counts) }
+            // Every stage, in pipeline order, four to a row; empty ones dimmed.
+            Grid(alignment: .leading, horizontalSpacing: 5, verticalSpacing: 3) {
+                ForEach(Array(stride(from: 0, to: Self.stages.count, by: 4)), id: \.self) { start in
+                    GridRow {
+                        ForEach(Self.stages[start..<min(start + 4, Self.stages.count)], id: \.self) { stat($0, counts) }
+                    }
                 }
             }
             QuickResume(app: app)
@@ -648,14 +650,19 @@ private struct Pipeline: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    static let stages: [JobStatus] = [.toApply, .applied, .oa, .interview, .pending, .accepted, .rejected]
+
     /// Tapping a count filters the list to that stage.
     private func stat(_ status: JobStatus, _ counts: [JobStatus: Int]) -> some View {
-        Button { app.filter = .status(status) } label: {
+        let count = counts[status] ?? 0
+        return Button { app.filter = .status(status) } label: {
             HStack(spacing: 3) {
                 Circle().fill(status.color).frame(width: 5, height: 5)
-                Text("\(counts[status] ?? 0)").monospacedDigit()
+                Text("\(count)").monospacedDigit()
             }
             .foregroundStyle(app.filter == .status(status) ? .white : .white.opacity(0.6))
+            .opacity(count == 0 && app.filter != .status(status) ? 0.4 : 1)
+            .fixedSize()
         }
         .buttonStyle(.plain)
         .help("Show \(status.name)")
