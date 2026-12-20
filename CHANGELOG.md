@@ -18,8 +18,12 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   sit beside the search.
 - **The dock is the same everywhere:** Today, your three most recently used apps (like ⌘Tab), then All Apps,
   whichever app is open. The order is set when the notch opens and stays put while it's open.
+- **Jobs:** the pipeline column counts every stage (To apply, Applied, OA, Interview, Pending, Offer, Rejected),
+  four to a row, with empty ones dimmed.
 
 ### Fixed
+- A right-click menu in the notch (Jobs → Set Status) closed as you moved into its submenu: NotchMan was giving the
+  keyboard to the menu's own window, which dismisses it. Menus are left alone now.
 - Opening the notch or switching apps no longer shows content outside the notch for a moment: native views (lists,
   text fields, web views) ignored the rounded clip, and content faded in before the shape had grown.
 - Tables in a Session reply that's still being written: they were read off the terminal as box drawings and came out
