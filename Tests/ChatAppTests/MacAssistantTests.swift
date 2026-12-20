@@ -117,6 +117,20 @@ import NotchKit
         #expect(reader.result == "Your next card is Deploy.")
     }
 
+    @Test func statusReaderStreamsTheReplyAndStartsAgainAfterATool() {
+        var reader = MacAssistant.StatusReader()
+        func event(_ json: String) -> String { #"{"type":"stream_event","event":"# + json + "}\n" }
+        _ = reader.feed(event(#"{"type":"message_start"}"#))
+        _ = reader.feed(event(#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Let me check. "}}"#))
+        #expect(ToolStep.decode(reader.text) == .reply("Let me check. "))
+        _ = reader.feed(#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebSearch","input":{"query":"x"}}]}}"# + "\n")
+        #expect(ToolStep.title(of: reader.text) == "Searching the web")
+        _ = reader.feed(event(#"{"type":"message_start"}"#))
+        _ = reader.feed(event(#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"It's sunny. "}}"#))
+        _ = reader.feed(event(#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Take sunglasses."}}"#))
+        #expect(ToolStep.decode(reader.text) == .reply("It's sunny. Take sunglasses."), "only the message after the tool")
+    }
+
     @Test func gateAnswersInPreToolUseShape() {
         let output = MacAssistant.gateOutput(allow: false, reason: "no")
         let specific = output["hookSpecificOutput"] as? [String: String]

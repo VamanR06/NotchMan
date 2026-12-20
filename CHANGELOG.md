@@ -20,8 +20,13 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   whichever app is open. The order is set when the notch opens and stays put while it's open.
 - **Voice:**
   - The panel shows everything you said, not one cut-off line.
-  - A spoken answer stays on screen until you close it (✕ or Esc). A click elsewhere only stops it talking and
-    gives your clicks and typing back to the app you clicked.
+  - A spoken answer stays on screen until you close it (✕ or Esc). A click elsewhere while it's talking (or
+    listening for more) only stops it, and gives your clicks and typing back to the app you clicked; the next click
+    closes the notch, with the answer kept behind the voice chip.
+  - Scott talks as the reply comes in: each sentence is read out as soon as it's written, and the next one is made
+    while the last plays (any reply read out now starts after its first sentence, not after all of it). The reply
+    shows as it's written too.
+  - All Apps opens while the voice panel is up.
   - The dock row stays above the voice panel, so the rest of the notch is still a click away. Picking an app
     tucks the answer behind a waveform chip in the top row; click the chip to see it again.
   - Do it lists each tool call as it goes, with the call underneath (the command, the page, the Trello call).

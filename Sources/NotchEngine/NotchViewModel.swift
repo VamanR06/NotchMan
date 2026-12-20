@@ -228,7 +228,11 @@ final class NotchViewModel {
     }
 
     func toggleLauncher() {
-        withAnimation(.easeOut(duration: 0.15)) { isLauncherOpen.toggle() }
+        withAnimation(.easeOut(duration: 0.15)) {
+            // All Apps covers the app's place, which the voice panel takes while it's up: tuck the answer away.
+            if !isLauncherOpen, isVoiceShown { isVoiceShown = false }
+            isLauncherOpen.toggle()
+        }
     }
 
     var topCornerRadius: CGFloat { state == .expanded ? 14 : 6 }
@@ -393,10 +397,15 @@ final class NotchViewModel {
 
     func clickedOutside(at point: CGPoint) {
         guard state == .expanded, !isPinned, !contains(point, slack: 4) else { return }
-        // A spoken answer stays up: the click only quiets it, and gives the keyboard (and clicks) back.
+        // A spoken answer: a click while it's talking (or listening for more) only quiets it; the next one closes the
+        // notch (the answer waits behind the voice chip).
         if voiceStaysOpen {
-            keyboardHeld = false
-            onVoiceClickedOutside()
+            if voiceIsTalking() {
+                keyboardHeld = false
+                onVoiceClickedOutside()
+            } else {
+                collapse()
+            }
             return
         }
         guard isHeld else { return }
@@ -407,6 +416,8 @@ final class NotchViewModel {
     /// click or move the mouse.
     var voiceStaysOpen: Bool { state == .expanded && isVoiceShown && voiceHasResult() }
     @ObservationIgnored var voiceHasResult: () -> Bool = { false }
+    /// Reading the answer out, or listening for a follow-up.
+    @ObservationIgnored var voiceIsTalking: () -> Bool = { false }
     @ObservationIgnored var onVoiceClickedOutside: () -> Void = {}
 
     /// Shows the app that claims this opening, now and once a moment later (its check may still be running),

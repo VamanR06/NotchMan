@@ -75,6 +75,40 @@ final class VoiceSession {
     @ObservationIgnored var jev: @MainActor (String, [CommandAction]) async -> (CommandInterpretation, CommandAction)? = VoiceSession.askJev
     @ObservationIgnored var present: (Presentation) -> Void = { _ in }
     @ObservationIgnored var speak: (String) -> Void = { NotchSpeech.shared.say(reply: $0) }
+    /// Reading a reply out while it streams in: start, then each finished sentence.
+    @ObservationIgnored var beginSpeaking: () -> Void = { NotchSpeech.shared.beginReply() }
+    @ObservationIgnored var speakSentence: (String) -> Void = { NotchSpeech.shared.say(sentence: $0) }
+    /// The message being read out as it arrives, how many of its sentences are queued, and how many in all.
+    @ObservationIgnored private var streamed = (message: "", sentences: 0, total: 0)
+    /// At most this many sentences are read out (as `SpokenText.summary` does).
+    static let spokenSentences = 8
+
+    /// You quieted it (a click elsewhere, ✕): nothing more of this reply is read out.
+    func mute() { speaks = false }
+
+    /// Queues the sentences of `reply` finished since last time. The last one counts only once it's `final`, since
+    /// more of it may be coming. A reply that isn't a continuation of the last one (a new message after a tool
+    /// call) starts its count again.
+    private func feedSpeech(_ reply: String, final: Bool) {
+        // Out of sight (you closed the notch while it worked): it's read out when it's done instead.
+        guard speaks, !inBackground else { return }
+        if !reply.hasPrefix(streamed.message) { streamed.sentences = 0 }
+        streamed.message = reply
+        var sentences: [String] = []
+        reply.enumerateSubstrings(in: reply.startIndex..., options: .bySentences) { sentence, _, _, _ in
+            if let sentence = sentence?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty {
+                sentences.append(sentence)
+            }
+        }
+        let ready = final ? sentences.count : max(0, sentences.count - 1)
+        guard ready > streamed.sentences else { return }
+        for sentence in sentences[streamed.sentences..<ready] where streamed.total < Self.spokenSentences {
+            if streamed.total == 0 { beginSpeaking() }
+            speakSentence(sentence)
+            streamed.total += 1
+        }
+        streamed.sentences = ready
+    }
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: "com.notchman", category: "voice")
 
@@ -134,6 +168,8 @@ final class VoiceSession {
         live = ""
         status = ""
         steps = []
+        speaks = true
+        streamed = ("", 0, 0)
         inBackground = false
         reply = ""
         resultSymbol = nil
@@ -282,14 +318,16 @@ final class VoiceSession {
                 do {
                     let text = try await produce { partial in
                         guard let self else { return }
-                        if showsStatus {
-                            let step = ToolStep.decode(partial)
+                        let step = ToolStep.decode(partial)
+                        if !showsStatus || step.isReply {
+                            // The reply as it's written: shown, and read out a sentence at a time.
+                            self.reply = step.title
+                            self.feedSpeech(step.title, final: false)
+                        } else {
                             self.status = step.title
                             if step.index > 0, !self.steps.contains(where: { $0.index == step.index }) {
                                 self.steps.append(step)
                             }
-                        } else {
-                            self.reply = partial
                         }
                     }
                     guard !Task.isCancelled, let self else { return }
@@ -311,7 +349,10 @@ final class VoiceSession {
                                                            tint: .green, duration: 4)))
                         self.phase = .answered
                     }
-                    if self.speaks { self.speak(text) }
+                    if self.speaks {
+                        // Already reading it out as it came: just the rest. Else all of it now.
+                        if self.streamed.total > 0, !wasHidden { self.feedSpeech(text, final: true) } else { self.speak(text) }
+                    }
                     // Once it's said it, listen a moment for you to answer its question or carry on.
                     if !wasHidden {
                         self.followUp = rowID == VoiceRouting.doItRow && Self.asks(text) ? .doIt : .conversation

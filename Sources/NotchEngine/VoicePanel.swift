@@ -90,8 +90,11 @@ struct VoicePanel: View {
     @ViewBuilder private var result: some View {
         switch session.phase {
         case .working:
-            // Once it's calling tools, the step list says what it's doing; this line is for before that.
-            if decisions.isEmpty, session.steps.isEmpty {
+            if !session.reply.isEmpty {
+                // Answering: the reply as it's written (and read out).
+                reply
+            } else if decisions.isEmpty, session.steps.isEmpty {
+                // Once it's calling tools, the step list says what it's doing; this line is for before that.
                 HStack(spacing: 10) {
                     NotchSpinner(size: 14, lineWidth: 1.8)
                     Text(session.status.isEmpty ? "Working" : session.status)
@@ -113,24 +116,32 @@ struct VoicePanel: View {
                 Label(session.reply, systemImage: symbol)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
-            } else if speaker.isSpeaking, !speaker.transcript.isEmpty {
-                ScrollView(.vertical, showsIndicators: false) {
-                    SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
-                }
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    Text(session.reply)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.white)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                reply
             }
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 14)).foregroundStyle(.orange).lineLimit(3)
         default:
             EmptyView()
+        }
+    }
+
+    /// The reply: while it's read out, the words light up as they're said; else the text, selectable.
+    @ViewBuilder private var reply: some View {
+        if speaker.isSpeaking, !speaker.transcript.isEmpty {
+            ScrollView(.vertical, showsIndicators: false) {
+                SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
+            }
+            .defaultScrollAnchor(.bottom)
+        } else {
+            ScrollView(.vertical, showsIndicators: false) {
+                Text(session.reply)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

@@ -31,5 +31,12 @@ public struct ToolStep: Equatable, Sendable {
     }
 
     /// Just the words, for places that show one status line.
-    public static func title(of text: String) -> String { decode(text).title }
+    public static func title(of text: String) -> String {
+        let step = decode(text)
+        return step.isReply ? "Answering" : step.title
+    }
+
+    /// Not a step: the reply so far, as it streams (its text in `title`).
+    public static func reply(_ text: String) -> ToolStep { ToolStep(title: text, index: -1) }
+    public var isReply: Bool { index == -1 }
 }

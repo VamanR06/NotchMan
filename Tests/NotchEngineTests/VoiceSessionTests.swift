@@ -124,6 +124,62 @@ import Testing
         #expect(session.steps.isEmpty, "a new request starts a new list")
     }
 
+    @Test func itReadsTheReplyOutAsItArrives() async throws {
+        let log = Log()
+        let session = session(log)
+        var said: [String] = []
+        var begun = 0
+        session.beginSpeaking = { begun += 1 }
+        session.speakSentence = { said.append($0) }
+        let next = AsyncStream<Void>.makeStream()
+        session.commands = { _ in
+            NotchCommands(fallbacks: [CommandItem(id: VoiceRouting.doItRow, title: "Do it", symbol: "wand.and.stars",
+                                                  kind: "Claude", answer: { progress in
+                progress(ToolStep.reply("Let me look.").encoded)
+                progress(ToolStep(title: "Searching the web", index: 1).encoded)
+                progress(ToolStep.reply("It's sunny today. Take").encoded)
+                for await _ in next.stream { break }
+                progress(ToolStep.reply("It's sunny today. Take sunglasses. And water").encoded)
+                return "It's sunny today. Take sunglasses. And water."
+            })])
+        }
+        session.handle("what's the weather")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(said == ["It's sunny today."], "a sentence is said as soon as it's finished, before the rest arrives")
+        #expect(session.reply == "It's sunny today. Take", "and the reply shows as it's written")
+        #expect(session.phase == .working)
+        next.continuation.yield()
+        for _ in 0..<100 where session.phase != .answered { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(said == ["It's sunny today.", "Take sunglasses.", "And water."])
+        #expect(begun == 1)
+        #expect(log.spoken.isEmpty, "not read out a second time at the end")
+    }
+
+    @Test func quietingItStopsTheRestOfTheReply() async throws {
+        let log = Log()
+        let session = session(log)
+        var said: [String] = []
+        session.beginSpeaking = {}
+        session.speakSentence = { said.append($0) }
+        let next = AsyncStream<Void>.makeStream()
+        session.commands = { _ in
+            NotchCommands(fallbacks: [CommandItem(id: VoiceRouting.doItRow, title: "Do it", symbol: "wand.and.stars",
+                                                  kind: "Claude", answer: { progress in
+                progress(ToolStep.reply("One. Two").encoded)
+                for await _ in next.stream { break }
+                return "One. Two. Three."
+            })])
+        }
+        session.handle("count")
+        try await Task.sleep(for: .milliseconds(50))
+        session.mute()  // clicked elsewhere
+        next.continuation.yield()
+        for _ in 0..<100 where session.phase != .answered { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(said == ["One."])
+        #expect(log.spoken.isEmpty)
+        #expect(session.reply == "One. Two. Three.", "the answer still shows")
+    }
+
     @Test func aQuestionBackIsAnsweredByVoiceAndGoesBackToDoIt() async throws {
         let log = Log()
         let session = session(log)

@@ -29,6 +29,11 @@ public final class KokoroVoice {
     @ObservationIgnored private var format: AVAudioFormat?
     /// Bumped by every speak and stop, so a reply that finishes synthesizing late doesn't play over a newer one.
     @ObservationIgnored private var generation = 0
+    /// The sentences queued by `enqueue`, synthesized one after another while the earlier ones play.
+    @ObservationIgnored private var chain: Task<Void, Never>?
+
+    /// Loaded and able to speak now.
+    public var isReady: Bool { manager != nil }
     @ObservationIgnored private let log = Logger(subsystem: "com.notchman", category: "voice")
 
     public init() {}
@@ -104,7 +109,7 @@ public final class KokoroVoice {
             do {
                 let samples = try await self.synthesize(text)
                 guard turn == self.generation else { return }
-                try self.play(samples) { [weak self] in
+                try self.play(samples, interrupting: true) { [weak self] in
                     guard let self, turn == self.generation else { return }
                     finished()
                 }
@@ -119,12 +124,38 @@ public final class KokoroVoice {
 
     public func stop() {
         generation += 1
+        chain = nil
         if player.isPlaying { player.stop() }
+    }
+
+    /// Adds `text` (a sentence) after whatever is playing or queued: it's synthesized as soon as the one before it
+    /// is, so the next sentence is ready while this one plays. `scheduled` gets its length once it's queued to
+    /// play; `finished` is called when it has played (not when stopped).
+    public func enqueue(_ text: String, scheduled: @escaping @MainActor (Double) -> Void = { _ in },
+                        finished: @escaping @MainActor () -> Void = {}) {
+        let turn = generation
+        let previous = chain
+        chain = Task { [weak self] in
+            await previous?.value
+            guard let self, turn == self.generation else { return }
+            do {
+                let samples = try await self.synthesize(text)
+                guard turn == self.generation else { return }
+                try self.play(samples, interrupting: false) { [weak self] in
+                    guard let self, turn == self.generation else { return }
+                    finished()
+                }
+                scheduled(Double(samples.count) / Double(KokoroAneConstants.sampleRate))
+            } catch {
+                self.log.error("Kokoro couldn't speak: \(error.localizedDescription, privacy: .public)")
+                finished()
+            }
+        }
     }
 
     public var isSpeaking: Bool { player.isPlaying }
 
-    private func play(_ samples: [Float], finished: @escaping @MainActor () -> Void) throws {
+    private func play(_ samples: [Float], interrupting: Bool, finished: @escaping @MainActor () -> Void) throws {
         guard !samples.isEmpty else { return }
         let format = try playbackFormat()
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
@@ -133,7 +164,8 @@ public final class KokoroVoice {
             buffer.floatChannelData![0].update(from: source.baseAddress!, count: samples.count)
         }
         if !engine.isRunning { try engine.start() }
-        player.scheduleBuffer(buffer, at: nil, options: .interrupts, completionCallbackType: .dataPlayedBack) { type in
+        player.scheduleBuffer(buffer, at: nil, options: interrupting ? .interrupts : [],
+                              completionCallbackType: .dataPlayedBack) { type in
             guard type == .dataPlayedBack else { return }
             Task { @MainActor in finished() }
         }

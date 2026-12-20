@@ -82,6 +82,8 @@ public final class NotchEngine {
         voice.commands = { [weak self] query in self?.commands(for: query) ?? .none }
         voice.present = { [weak self] presentation in self?.presentVoice(presentation) }
         NotchSpeech.shared.speak = { text in if Speaker.isEnabled { Speaker.shared.speak(text) } }
+        NotchSpeech.shared.begin = { if Speaker.isEnabled { Speaker.shared.begin() } }
+        NotchSpeech.shared.add = { text in if Speaker.isEnabled { Speaker.shared.enqueue(text) } }
         hotKey?.update()
         MainThreadWatchdog.shared.start()
         huds = SystemHUDs { [weak self] transient in self?.showTransient(transient) }
@@ -322,6 +324,11 @@ public final class NotchEngine {
         // A spoken answer stays on screen; a click elsewhere only stops it talking.
         model.voiceHasResult = { [weak self] in self?.voice.hasResult ?? false }
         model.onVoiceClickedOutside = { [weak self] in self?.quietVoice() }
+        model.voiceIsTalking = { [weak self] in
+            guard let self else { return false }
+            let listening = (self.voice.phase == .listening || self.voice.phase == .transcribing) && !self.voice.question.isEmpty
+            return Speaker.shared.isSpeaking || listening
+        }
         model.onCollapse = { [weak panel] in
             guard let panel, panel.isKeyWindow else { return }
             panel.makeFirstResponder(nil)
@@ -759,6 +766,7 @@ public final class NotchEngine {
 
     /// Stops it talking and listening for more, and keeps what it said on screen.
     private func quietVoice() {
+        voice.mute()
         Speaker.shared.stop()
         followUpTask?.cancel()
         liveTask?.cancel()
@@ -837,7 +845,7 @@ public final class NotchEngine {
         guard let model = voiceModel else { return }
         let text: String
         switch voice.phase {
-        case .answered: text = voice.reply
+        case .answered, .working: text = voice.reply
         case .listening: text = voice.question.isEmpty ? "" : "\n\n"
         default: text = ""
         }

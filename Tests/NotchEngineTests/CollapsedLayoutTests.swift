@@ -154,30 +154,39 @@ private final class FakeApp: NotchApp {
         #expect(model.heldApps.isEmpty, "the hold ends with the notch closing")
     }
 
-    @Test func aSpokenAnswerStaysUntilYouCloseIt() async throws {
+    @Test func aClickQuietsTheAnswerAndTheNextClosesIt() async throws {
         let model = NotchViewModel(apps: [FakeApp("chat", activity: nil), FakeApp("clock", activity: nil)],
                                    geometry: geometry)
-        var quieted = 0
+        var talking = true
         model.voiceHasResult = { true }
-        model.onVoiceClickedOutside = { quieted += 1 }
+        model.voiceIsTalking = { talking }
+        model.onVoiceClickedOutside = { talking = false }
         model.expand()
         model.isVoiceShown = true
         model.keyboardHeld = true
         let outside = CGPoint(x: 100, y: 100)
         model.clickedOutside(at: outside)
-        #expect(model.state == .expanded, "a click elsewhere doesn't close the answer")
-        #expect(quieted == 1, "it only stops it talking")
+        #expect(model.state == .expanded, "the first click only stops it talking")
+        #expect(!talking)
         #expect(!model.holdsClicks, "and clicks go to whatever you clicked")
         model.mouseMoved(to: outside)
         try await Task.sleep(for: .milliseconds(400))
-        #expect(model.state == .expanded, "nor does moving the mouse away")
-        model.userSelect("clock")
-        #expect(!model.isVoiceShown, "picking an app puts the answer behind its chip")
+        #expect(model.state == .expanded, "moving the mouse away leaves the answer up")
         model.clickedOutside(at: outside)
-        #expect(model.state == .expanded, "unheld now: a click outside does nothing; the mouse leaving closes it")
-        model.mouseMoved(to: outside)
-        for _ in 0..<20 where model.state == .expanded { try await Task.sleep(for: .milliseconds(100)) }
-        #expect(model.state == .collapsed)
+        #expect(model.state == .collapsed, "the next click closes it")
+    }
+
+    @Test func pickingAnAppOrAllAppsTucksTheAnswerAway() {
+        let model = NotchViewModel(apps: [FakeApp("chat", activity: nil), FakeApp("clock", activity: nil)],
+                                   geometry: geometry)
+        model.expand()
+        model.isVoiceShown = true
+        model.toggleLauncher()
+        #expect(model.isLauncherOpen)
+        #expect(!model.isVoiceShown, "All Apps shows where the voice panel was")
+        model.isVoiceShown = true
+        model.userSelect("clock")
+        #expect(!model.isVoiceShown)
     }
 
     @Test func unheldNotchClosesWhenTheMouseLeaves() async throws {

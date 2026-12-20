@@ -11,6 +11,9 @@ extension MacAssistant {
         /// the call behind it, and a count so each call is a new step.
         private(set) var text = StatusReader.starting
         private var steps = 0
+        /// The text of the message being written now (with `--include-partial-messages`). A new message (after a
+        /// tool call) starts it again, so by the end it's the answer, not the commentary before the steps.
+        private var replySoFar = ""
         private(set) var result: String?
         /// The assistant's own words, in case it ends without a result line.
         private var said = ""
@@ -24,6 +27,17 @@ extension MacAssistant {
                 partial = String(partial[partial.index(after: newline)...])
                 guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
                 switch object["type"] as? String {
+                case "stream_event":
+                    let event = object["event"] as? [String: Any]
+                    if event?["type"] as? String == "message_start" {
+                        replySoFar = ""
+                    }
+                    if let delta = event?["delta"] as? [String: Any], delta["type"] as? String == "text_delta",
+                       let piece = delta["text"] as? String, !piece.isEmpty {
+                        replySoFar += piece
+                        text = ToolStep.reply(replySoFar).encoded
+                        changed = true
+                    }
                 case "assistant":
                     let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
                     for block in content {
