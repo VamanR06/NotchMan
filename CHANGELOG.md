@@ -6,6 +6,17 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+### Changed
+- **A new look.** The open notch stays pure black where it meets the hardware and picks up a soft glow of the app's
+  color from the bottom, with a hairline edge that catches it and a deeper shadow. Every app has its own color
+  (Now Playing takes it from the album art). The closed notch swells slightly under the pointer before it opens;
+  opening springs, closing settles without a bounce, and content rises into focus. The dock's selection slides
+  between apps and lights up in the app's color. Tabs (Agents, Chats, Clock, Shelf) slide too. Buttons, cards and
+  fields share one style (`NotchStyle` in NotchKit): lit cards, pill buttons, one accent-colored primary action,
+  Apple's continuous corners, rounded numerals. The command bar shows results on small icon tiles with a tinted
+  selection. The Agents tab lost a row: the chats' states live on their tabs, and Terminal, Usage and New agent
+  sit beside the search.
+
 ### Added
 - **Talk to the notch.** Hold ⌥Space, speak, let go, or say "Scott, …" (Listen for "Scott" in Settings → General →
   Voice: an always-on mic with on-device speech detection; only phrases starting with the name are acted on). A tap

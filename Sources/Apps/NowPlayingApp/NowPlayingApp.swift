@@ -20,6 +20,11 @@ public final class NowPlayingApp: NotchApp {
     /// When `snapshot.position` was sampled, for interpolating progress.
     private(set) var sampledAt = Date()
     private(set) var error: String?
+    /// The current album art's color, for the notch's glow.
+    private(set) var artworkColor: Color?
+    @ObservationIgnored private var artworkColorURL: URL?
+
+    public var accentColor: Color? { snapshot == nil ? nil : artworkColor }
 
     @ObservationIgnored private var context: NotchContext?
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -89,8 +94,25 @@ public final class NowPlayingApp: NotchApp {
             sampledAt = Date()
             error = nil
             isRunning = new != nil
+            updateArtworkColor(for: new?.track?.artworkURL)
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Reads the album art's color once per cover.
+    private func updateArtworkColor(for url: URL?) {
+        guard url != artworkColorURL else { return }
+        artworkColorURL = url
+        guard let url else {
+            artworkColor = nil
+            return
+        }
+        Task { [weak self] in
+            let data = try? await URLSession.shared.data(from: url).0
+            let color = data.flatMap(ArtworkColor.vivid(from:))
+            guard let self, self.artworkColorURL == url else { return }
+            withAnimation(.easeInOut(duration: 0.6)) { self.artworkColor = color }
         }
     }
 

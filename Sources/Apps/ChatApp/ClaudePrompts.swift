@@ -451,7 +451,7 @@ struct ClaudeScreenCard: View {
                                     .foregroundStyle(.white.opacity(screen.listFocused ? 0.5 : 0.95))
                                     .lineLimit(1).truncationMode(.tail)
                                     .padding(.horizontal, 6)
-                                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(screen.listFocused ? 0 : 0.25)))
+                                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(NotchStyle.accent(for: "chat").opacity(screen.listFocused ? 0 : 0.25)))
                             } else {
                                 Text(line.text.isEmpty ? " " : line.text)
                                     .font(.system(size: 11, weight: line.id == 0 ? .semibold : .regular, design: .monospaced))
@@ -482,8 +482,8 @@ struct ClaudeScreenCard: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.09)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.12)))
     }
 }
 
@@ -503,8 +503,8 @@ private struct ScreenRow: View {
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 5).fill(isSelected && isFocused ? Color.accentColor.opacity(0.35) : .white.opacity(hovering ? 0.08 : 0)))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.accentColor.opacity(isSelected && !isFocused ? 0.5 : 0)))
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isSelected && isFocused ? NotchStyle.accent(for: "chat").opacity(0.35) : .white.opacity(hovering ? 0.08 : 0)))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(NotchStyle.accent(for: "chat").opacity(isSelected && !isFocused ? 0.5 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -592,8 +592,8 @@ struct ClaudePromptCard: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.12)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.25)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.orange.opacity(0.25)))
     }
 
     private func tabArrow(_ symbol: String, keys: [UInt8], help: String) -> some View {
@@ -629,7 +629,7 @@ private struct PromptOptionRow: View {
                 }
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(hovering ? 0.1 : option.isSelected ? 0.05 : 0)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(hovering ? 0.1 : option.isSelected ? 0.05 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

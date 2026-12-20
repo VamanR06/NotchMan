@@ -906,12 +906,12 @@ struct AgentTerminalScreen: View {
                     .controlSize(.small)
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.85)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.85)))
             }
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.black))
-        .overlay(RoundedRectangle(cornerRadius: 10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .stroke(.white.opacity(session === terminal.selectedSession && terminal.split ? 0.3 : 0.12)))
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded {
@@ -991,7 +991,7 @@ private struct TerminalTabs: View {
             .help("New shell in \(terminal.agent.project)")
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.08)))
     }
 
     /// The native view of the session.
@@ -1005,7 +1005,7 @@ private struct TerminalTabs: View {
         .foregroundStyle(selected ? .white : .white.opacity(0.65))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(selected ? 0.2 : 0)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(selected ? 0.2 : 0)))
         .contentShape(Rectangle())
         .onTapGesture {
             terminal.split = false
@@ -1033,7 +1033,7 @@ private struct TerminalTabs: View {
         .foregroundStyle(selected ? .white : .white.opacity(running ? 0.65 : 0.35))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(selected ? 0.2 : 0)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(selected ? 0.2 : 0)))
         .contentShape(Rectangle())
         .onTapGesture {
             terminal.selected = id

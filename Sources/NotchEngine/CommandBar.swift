@@ -194,14 +194,17 @@ struct CommandBarView: View {
     @Bindable var bar: CommandBarModel
     let close: () -> Void
     @FocusState private var focused: Bool
+    @Environment(\.notchAccent) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
-                TextField("Find anything, or say what to do — “move the pdf I downloaded to Resumes”", text: $bar.query)
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(accent)
+                TextField("Find anything, or say what to do", text: $bar.query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.system(size: 15))
                     .focused($focused)
                     .onSubmit(bar.runSelected)
                     .onKeyPress(.downArrow) { bar.move(1); return .handled }
@@ -212,8 +215,8 @@ struct CommandBarView: View {
                     }
                 if bar.isAsking { NotchSpinner(size: 11, lineWidth: 1.6) }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.1)))
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .notchCard(radius: NotchStyle.cardRadius)
 
             if let answer = bar.answer {
                 AnswerView(answer: answer, back: bar.closeAnswer)
@@ -241,7 +244,7 @@ struct CommandBarView: View {
         }
         .padding(.top, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.black)
+        .background(Color.black.opacity(0.94))
         .onAppear { focused = true }
         // Closing the bar (or the notch) stops whatever it was doing, such as Claude answering.
         .onDisappear { bar.reset() }
@@ -254,10 +257,12 @@ struct CommandBarView: View {
                  ? "Or describe what you want: “approve the agent in NotchMan”, “check off call recruiter”."
                  : "Connect Jev in Settings → Intelligence to describe what you want in your own words.")
             Text("↑↓ to choose · Return to run · Esc to close · hold \(HotKey.preset.title) to talk")
+                .foregroundStyle(NotchStyle.quaternary)
+                .padding(.top, 2)
         }
         .font(.system(size: 11))
-        .foregroundStyle(.white.opacity(0.45))
-        .padding(.horizontal, 12).padding(.top, 4)
+        .foregroundStyle(NotchStyle.tertiary)
+        .padding(.horizontal, 14).padding(.top, 6)
     }
 }
 
@@ -265,15 +270,15 @@ struct CommandBarView: View {
 private struct AnswerView: View {
     let answer: CommandBarModel.Answer
     let back: () -> Void
+    @Environment(\.notchAccent) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "sparkle").foregroundStyle(.orange)
+                Image(systemName: "sparkle").foregroundStyle(accent)
                 Text(answer.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 Spacer()
-                Button("Back (Esc)", action: back).buttonStyle(.plain).font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.5))
+                Button("Back", action: back).buttonStyle(.notchGhost)
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -306,27 +311,43 @@ private struct CommandRowView: View {
     let row: CommandBarModel.Row
     let selected: Bool
     let confirming: Bool
+    @Environment(\.notchAccent) private var accent
 
     var body: some View {
         HStack(spacing: 10) {
+            // Each result's icon sits on a small lit tile, like a launcher.
             Image(systemName: symbol)
-                .font(.system(size: 12))
-                .frame(width: 18)
-                .foregroundStyle(isAction ? Color.accentColor : .white.opacity(0.7))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isAction || selected ? accent : NotchStyle.secondary)
+                .frame(width: 24, height: 24)
+                .background {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(selected ? accent.opacity(0.16) : NotchStyle.fill)
+                }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 12.5, weight: isAction ? .semibold : .regular)).lineLimit(1)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                    Text(subtitle).font(.system(size: 10)).foregroundStyle(NotchStyle.tertiary).lineLimit(1)
                         .truncationMode(.middle)
                 }
             }
             Spacer(minLength: 6)
             Text(trailing)
                 .font(.system(size: 10, weight: confirming ? .semibold : .regular))
-                .foregroundStyle(confirming ? .orange : .white.opacity(selected ? 0.6 : 0.35))
+                .foregroundStyle(confirming ? .orange : selected ? NotchStyle.secondary : NotchStyle.quaternary)
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(selected ? 0.14 : 0)))
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(LinearGradient(colors: [accent.opacity(0.14), accent.opacity(0.05)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(accent.opacity(0.18), lineWidth: 0.5)
+                    }
+            }
+        }
         .contentShape(Rectangle())
     }
 

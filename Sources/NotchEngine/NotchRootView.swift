@@ -25,7 +25,7 @@ struct NotchRootView: View {
                     expandedContent
                         .frame(width: model.expandedSize.width, height: model.expandedSize.height, alignment: .top)
                         .transition(.asymmetric(
-                            insertion: .opacity.animation(.easeIn(duration: 0.2).delay(0.08)),
+                            insertion: .emerge.animation(.spring(response: 0.38, dampingFraction: 0.9).delay(0.06)),
                             removal: .opacity.animation(.easeOut(duration: 0.1))
                         ))
                 }
@@ -35,19 +35,25 @@ struct NotchRootView: View {
             .focusEffectDisabled()
             .clipShape(shape)
             .background(
-                shape
-                    .fill(.black)
-                    .shadow(color: .black.opacity(model.state == .expanded ? 0.45 : 0), radius: 14, y: 6)
+                ShellBackground(shape: shape, accent: accent, isOpen: model.state == .expanded,
+                                notchHeight: model.geometry.notchSize.height)
             )
             .offset(x: model.shapeOffsetX)
-            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.shapeSize)
-            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.shapeOffsetX)
+            .animation(model.state == .expanded ? NotchStyle.open : NotchStyle.close, value: model.shapeSize)
+            .animation(model.state == .expanded ? NotchStyle.open : NotchStyle.close, value: model.shapeOffsetX)
             .scaleEffect(model.pulsing ? 1.08 : 1, anchor: .top)
 
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.colorScheme, .dark)
+        .environment(\.notchAccent, accent)
+    }
+
+    /// The color of whatever is on screen: the selected app's, or the voice's while you talk.
+    private var accent: Color {
+        if model.isVoiceShown { return NotchStyle.accent(for: "voice") }
+        return model.selectedApp?.accentColor ?? NotchStyle.accent(for: model.selectedAppID)
     }
 
     @ViewBuilder
@@ -135,13 +141,12 @@ struct NotchRootView: View {
                 Color.clear.frame(width: model.geometry.notchSize.width)
                 // Just two controls: the dock already says which app this is, and "keep open" lives in the menu
                 // (a pin shows here only while it's on, to turn it off).
-                HStack(spacing: 12) {
+                HStack(spacing: 4) {
                     if model.isPinned { PinButton(model: model) }
                     Button(action: openCommandBar) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.55))
+                        Image(systemName: "magnifyingglass")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.notchIcon)
                     .help("Find anything, or say what to do (⌥Space)")
                     EngineMenu(model: model, openSettings: openSettings)
                 }
@@ -153,7 +158,10 @@ struct NotchRootView: View {
 
             if let app = model.selectedApp {
                 app.makeExpandedView()
+                    // Buttons an app leaves unstyled get the notch's pill instead of the system's bezel.
+                    .buttonStyle(.notchPill)
                     .id(app.id)
+                    .transition(.emerge)
                     .frame(maxWidth: .infinity)
                     .frame(height: app.expandedHeight)
                     .padding(.top, 6)
@@ -172,6 +180,77 @@ struct NotchRootView: View {
         .padding(.horizontal, model.expandedSideInset)
         .padding(.bottom, model.expandedBottomPadding)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// The black body of the notch. Closed it's just black, like the hardware. Open, it stays pure black where it
+/// meets the notch and picks up light lower down: a faint glow of the app's accent from the bottom, a hairline edge
+/// that catches it, and a soft shadow lifting it off the window behind.
+private struct ShellBackground: View {
+    let shape: NotchShape
+    let accent: Color
+    let isOpen: Bool
+    let notchHeight: CGFloat
+
+    var body: some View {
+        shape
+            .fill(.black)
+            .overlay {
+                if isOpen {
+                    GeometryReader { proxy in
+                        let size = proxy.size
+                        ZStack {
+                            // The accent, rising from the bottom edge and gone well before the top.
+                            EllipticalGradient(colors: [accent.opacity(0.34), accent.opacity(0.11), .clear],
+                                               center: .bottom, startRadiusFraction: 0, endRadiusFraction: 0.7)
+                                .frame(width: size.width * 1.2, height: size.height * 1.1)
+                                .position(x: size.width / 2, y: size.height * 0.95)
+                            // A whisper of lift under the top row, so the body isn't flat.
+                            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                   .init(color: .white.opacity(0.025), location: 0.45),
+                                                   .init(color: .clear, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                        }
+                        .clipShape(shape)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .overlay {
+                if isOpen {
+                    GeometryReader { proxy in
+                        let top = min(0.6, notchHeight / max(proxy.size.height, 1))
+                        shape.stroke(
+                            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                   .init(color: .clear, location: top),
+                                                   .init(color: .white.opacity(0.07), location: 0.7),
+                                                   .init(color: accent.opacity(0.28), location: 1)],
+                                           startPoint: .top, endPoint: .bottom),
+                            lineWidth: 1)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.45), value: accent)
+            .shadow(color: .black.opacity(isOpen ? 0.55 : 0), radius: isOpen ? 22 : 0, y: isOpen ? 10 : 0)
+    }
+}
+
+private struct Emerge: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(active ? 0 : 1)
+            .scaleEffect(active ? 0.96 : 1, anchor: .top)
+            .blur(radius: active ? 5 : 0)
+    }
+}
+
+extension AnyTransition {
+    /// Content rising into focus out of the notch: fades in, settles from slightly small and soft.
+    static var emerge: AnyTransition {
+        .modifier(active: Emerge(active: true), identity: Emerge(active: false))
     }
 }
 
@@ -241,9 +320,9 @@ private struct EngineMenu: View {
             Button("Quit NotchMan") { NSApp.terminate(nil) }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.55))
-                .frame(width: 18, height: 18)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(NotchStyle.secondary)
+                .frame(width: 24, height: 24)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)

@@ -47,7 +47,7 @@ struct VoicePanel: View {
                          tint: session.phase == .listening ? .accentColor : .white.opacity(0.5))
                 Text(session.phase == .listening ? "Listening" : "Got it")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(session.phase == .listening ? Color.accentColor : .white.opacity(0.5))
+                    .foregroundStyle(session.phase == .listening ? NotchStyle.accent(for: "voice") : .white.opacity(0.5))
                     .textCase(.uppercase)
                     .tracking(0.8)
             }
@@ -213,7 +213,7 @@ struct DecisionChip: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+        .notchCard(radius: 12)
     }
 }
 
@@ -233,7 +233,7 @@ struct PillButton: View {
             Text(title)
                 .font(.system(size: 11, weight: prominent ? .semibold : .regular))
                 .padding(.horizontal, 11).padding(.vertical, 4)
-                .background(Capsule().fill(prominent ? Color.accentColor : .white.opacity(0.12)))
+                .background(Capsule().fill(prominent ? NotchStyle.accent(for: "voice") : .white.opacity(0.12)))
         }
         .buttonStyle(.plain)
     }

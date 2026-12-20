@@ -15,6 +15,9 @@ final class NotchViewModel {
     /// It just opened: the engine closes the others.
     @ObservationIgnored var onExpand: ((NotchViewModel) -> Void)?
     private(set) var pulsing = false
+    /// The pointer is resting on the closed notch (it's about to open): the notch swells slightly, so you can
+    /// see it noticed you.
+    private(set) var isHovering = false
     var geometry: NotchGeometry
 
     /// The dock's apps; changes when a generated app is added or removed.
@@ -203,19 +206,24 @@ final class NotchViewModel {
     }
 
     var topCornerRadius: CGFloat { state == .expanded ? 14 : 6 }
-    var bottomCornerRadius: CGFloat { state == .expanded ? 26 : 10 }
+    var bottomCornerRadius: CGFloat { state == .expanded ? NotchStyle.shellRadius : isHovering ? 12 : 10 }
+
+    /// How much the closed notch swells under the pointer.
+    static let hoverSwell = CGSize(width: 14, height: 3)
 
     /// Size of the black notch shape (including the flared top corners).
     var shapeSize: CGSize {
         let notch = geometry.notchSize
         switch state {
         case .collapsed:
+            let swell = isHovering ? Self.hoverSwell : .zero
             if transient != nil {
-                return CGSize(width: notch.width + 2 * topCornerRadius + 2 * transientSideWidth, height: notch.height)
+                return CGSize(width: notch.width + 2 * topCornerRadius + 2 * transientSideWidth + swell.width,
+                              height: notch.height + swell.height)
             }
             let layout = collapsedLayout
-            return CGSize(width: notch.width + 2 * topCornerRadius + layout.leftWidth + layout.rightWidth,
-                          height: notch.height)
+            return CGSize(width: notch.width + 2 * topCornerRadius + layout.leftWidth + layout.rightWidth + swell.width,
+                          height: notch.height + swell.height)
         case .expanded:
             return expandedSize
         }
@@ -303,6 +311,7 @@ final class NotchViewModel {
             // Slightly generous hover target so the notch is easy to hit.
             if contains(point, slack: 4) {
                 guard pendingExpand == nil else { return }
+                setHovering(true)
                 apps.forEach { $0.notchWillOpen() }
                 startChoosingOpening()
                 pendingExpand = Task { [weak self] in
@@ -314,6 +323,7 @@ final class NotchViewModel {
                     self?.offerOpening()
                 }
             } else {
+                setHovering(false)
                 pendingExpand?.cancel()
                 pendingExpand = nil
                 openingChoice?.cancel()
@@ -423,7 +433,10 @@ final class NotchViewModel {
         pendingCollapse?.cancel()
         pendingCollapse = nil
         let opening = state == .collapsed
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { state = .expanded }
+        withAnimation(NotchStyle.open) {
+            isHovering = false
+            state = .expanded
+        }
         if opening { onExpand?(self) }
     }
 
@@ -434,6 +447,11 @@ final class NotchViewModel {
         defer { onSharedChange = handler }
         if apps.contains(where: { $0.id == selectedAppID }) { self.selectedAppID = selectedAppID }
         self.isPinned = isPinned
+    }
+
+    private func setHovering(_ hovering: Bool) {
+        guard hovering != isHovering, state == .collapsed else { return }
+        withAnimation(NotchStyle.snappy) { isHovering = hovering }
     }
 
     func collapse() {
@@ -454,7 +472,10 @@ final class NotchViewModel {
         openedAt = nil
         let hadKeyboard = tookKeyboard
         tookKeyboard = false
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { state = .collapsed }
+        withAnimation(NotchStyle.close) {
+            isHovering = false
+            state = .collapsed
+        }
         if hadKeyboard { onCollapse?() }
     }
 
@@ -479,7 +500,7 @@ final class NotchViewModel {
             // Remember the larger of the old shape and any earlier grace area, so quick switches chain.
             selectionGraceRect = selectionGraceRect.map { $0.union(hitRect) } ?? hitRect
         }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+        withAnimation(NotchStyle.snappy) {
             selectedAppID = appID
             isLauncherOpen = false
             isCommandBarShown = false

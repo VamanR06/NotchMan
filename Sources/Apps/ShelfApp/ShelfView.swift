@@ -30,8 +30,9 @@ struct ShelfView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            tabButton("Shelf", count: app.items.count, tab: .shelf)
-            tabButton("Downloads", count: app.activeDownloads.count + app.commands.count, tab: .downloads)
+            NotchTabs([tab("Shelf", count: app.items.count, tab: .shelf),
+                       tab("Downloads", count: app.activeDownloads.count + app.commands.count, tab: .downloads)],
+                      selection: app.tab) { app.tab = $0 }
             Spacer()
             if app.tab == .shelf && app.items.count > 4 {
                 HStack(spacing: 4) {
@@ -40,28 +41,22 @@ struct ShelfView: View {
                         .textFieldStyle(.plain)
                         .frame(width: 90)
                 }
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Capsule().fill(.white.opacity(0.08)))
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .notchField(radius: 11)
             }
             if app.tab == .shelf && !app.items.isEmpty {
                 Button("AirDrop All") { app.airDrop(app.items) }
                 Button("Clear") { app.clearShelf() }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notchGhost)
         .font(.system(size: 11))
         .foregroundStyle(.white.opacity(0.6))
     }
 
-    private func tabButton(_ title: String, count: Int, tab: ShelfApp.Tab) -> some View {
-        Button { app.tab = tab } label: {
-            HStack(spacing: 4) {
-                Text(title).fontWeight(.semibold)
-                if count > 0 { Text("\(count)").monospacedDigit().foregroundStyle(.white.opacity(0.5)) }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill(.white.opacity(app.tab == tab ? 0.14 : 0)))
-            .foregroundStyle(app.tab == tab ? .white : .white.opacity(0.6))
+    private func tab(_ title: String, count: Int, tab: ShelfApp.Tab) -> NotchTabs<ShelfApp.Tab>.Tab {
+        .init(tab, title) {
+            if count > 0 { Text("\(count)").monospacedDigit().foregroundStyle(NotchStyle.tertiary) }
         }
     }
 }
@@ -80,8 +75,8 @@ private struct FileDropTarget: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(RoundedRectangle(cornerRadius: cornerRadius).fill(Color.accentColor.opacity(targeted ? 0.35 : 0)))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(Color.accentColor.opacity(targeted ? 0.9 : 0), lineWidth: 1.5))
+            .background(RoundedRectangle(cornerRadius: cornerRadius).fill(NotchStyle.accent(for: "shelf").opacity(targeted ? 0.35 : 0)))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(NotchStyle.accent(for: "shelf").opacity(targeted ? 0.9 : 0), lineWidth: 1.5))
             .onDrop(of: DroppedItems.acceptedTypes, isTargeted: $targeted) { providers in
                 springTask?.cancel()
                 shelfLog.notice("Drop on \(label, privacy: .public): \(providers.count) items")
@@ -132,7 +127,7 @@ private struct ShelfGrid: View {
                 }
                 .foregroundStyle(.white.opacity(0.45))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.15), style: StrokeStyle(lineWidth: 1, dash: [4])))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.15), style: StrokeStyle(lineWidth: 1, dash: [4])))
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 6)], spacing: 6) {
@@ -166,7 +161,7 @@ private struct ShelfTile: View {
                 .truncationMode(.middle)
         }
         .frame(width: 74, height: 72)
-        .background(RoundedRectangle(cornerRadius: 8).fill(isSelected ? Color.accentColor.opacity(0.35)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? NotchStyle.accent(for: "shelf").opacity(0.35)
                                                            : .white.opacity(hovering ? 0.1 : 0.04)))
         .overlay(alignment: .topTrailing) {
             if hovering {
@@ -243,7 +238,7 @@ private struct SuggestionTile: View {
             VStack(spacing: 3) {
                 Image(systemName: isProject ? "terminal.fill" : "folder.fill")
                     .font(.system(size: 16))
-                    .foregroundStyle(isProject ? .orange : Color.accentColor)
+                    .foregroundStyle(isProject ? .orange : NotchStyle.accent(for: "shelf"))
                 Text(folder.lastPathComponent)
                     .font(.system(size: 10.5, weight: .medium))
                     .lineLimit(2)
@@ -252,8 +247,8 @@ private struct SuggestionTile: View {
             }
             .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.horizontal, 4)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.14)))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(0.35)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(NotchStyle.accent(for: "shelf").opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(NotchStyle.accent(for: "shelf").opacity(0.35)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -363,7 +358,7 @@ private struct DestinationRow: View {
                 Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(.white.opacity(hovering ? 0.5 : 0))
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(hovering ? 0.08 : 0)))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -614,7 +609,7 @@ private struct DownloadRow: View {
                 .foregroundStyle(.white.opacity(0.5))
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 7).fill(app.selected == item.url ? Color.accentColor.opacity(0.35)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(app.selected == item.url ? NotchStyle.accent(for: "shelf").opacity(0.35)
                                                            : .white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }

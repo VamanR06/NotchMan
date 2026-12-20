@@ -13,11 +13,6 @@ struct AgentsOverview: View {
             AgentTerminalScreen(app: app, terminal: terminal)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                // One slim row: the chats, your terminals, and plan usage at a glance (click it for the details).
-                HStack(spacing: 6) {
-                    ChatStrip(app: app)
-                    UsagePill(app: app)
-                }
                 ForEach(app.approvals) { request in
                     ApprovalCard(app: app, request: request)
                 }
@@ -27,11 +22,15 @@ struct AgentsOverview: View {
                 if app.composingAgent {
                     NewAgentForm(app: app)
                 }
+                // One slim row: find a session, your terminals, plan usage (click it for the details), start one.
+                // The chats' states live on the tabs above.
                 HStack(spacing: 6) {
                     SessionSearch(app: app)
-                    NewAgentButton(app: app)
+                    TerminalPill(app: app)
+                    UsagePill(app: app)
                     if app.groupsAgentsByProject { NewFolderButton(app: app) }
                     GroupingToggle(app: app)
+                    NewAgentButton(app: app)
                 }
                 AgentList(app: app)
             }
@@ -115,7 +114,7 @@ struct ApprovalCard: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill((request.risk == nil ? Color.orange : .red).opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill((request.risk == nil ? Color.orange : .red).opacity(0.12)))
     }
 }
 
@@ -142,13 +141,10 @@ private struct UsagePill: View {
                     Text("Usage").foregroundStyle(.white.opacity(0.6))
                 }
             }
-            .font(.system(size: 11, weight: .medium).monospacedDigit())
-            .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(app.showUsageBreakdown ? 0.14 : 0.06)))
-            .contentShape(Rectangle())
+            .monospacedDigit()
             .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchPillButtonStyle(.secondary, isOn: app.showUsageBreakdown))
         .help(fullest.map { "\($0.label): \($0.percent)% used — Claude Code usage and plan limits" }
               ?? "Claude Code usage and plan limits")
         .task {
@@ -170,42 +166,19 @@ private struct NewAgentButton: View {
             withAnimation(.easeOut(duration: 0.15)) { app.composingAgent.toggle() }
         } label: {
             Label("New agent", systemImage: "plus")
-                .font(.system(size: 11, weight: .semibold))
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(app.composingAgent ? 0.5 : 0.85)))
-                .foregroundStyle(.white)
-                .contentShape(Rectangle())
                 .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchPillButtonStyle(app.composingAgent ? .secondary : .primary, isOn: app.composingAgent))
         .help("Start a Claude Code agent in the background")
     }
 }
 
-private struct ChatStrip: View {
+/// Opens your own terminals in the notch (a new one in the last folder you used, if none are open).
+private struct TerminalPill: View {
     let app: ChatApp
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(ChatService.allCases) { service in
-                Button { app.show(service) } label: {
-                    HStack(spacing: 6) {
-                        statusMark(service)
-                        Text(service.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
-                        Text(statusText(service)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                            .lineLimit(1).truncationMode(.tail)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.06)))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            terminalPill
-        }
+        terminalPill
     }
 
     /// Opens your own terminals in the notch (a new one in the last folder you used, if none are open).
@@ -213,31 +186,20 @@ private struct ChatStrip: View {
         let tabs = app.shells.tabs
         let busy = tabs.contains { $0.session.isBusy }
         return Button { app.openShell() } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 if busy {
-                    NotchSpinner(size: 11, lineWidth: 1.6)
+                    NotchSpinner(size: 10, lineWidth: 1.5)
                 } else {
-                    Image(systemName: "terminal").font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                    Image(systemName: "terminal")
                 }
-                // Never wraps under the name: when the row is tight, the "2 open" goes rather than squeezing.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        Text("Terminal").font(.system(size: 12, weight: .semibold))
-                        Text(busy ? "running…" : tabs.isEmpty ? "⌘T" : "\(tabs.count) open")
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                    }
-                    .fixedSize()
-                    Text("Terminal").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text("Terminal")
+                if busy || !tabs.isEmpty {
+                    Text(busy ? "running" : "\(tabs.count)").foregroundStyle(NotchStyle.tertiary)
                 }
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.06)))
-            .contentShape(Rectangle())
+            .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notchPill)
         .help(tabs.isEmpty ? "Open a terminal in \(app.shellFolder.replacingOccurrences(of: NSHomeDirectory(), with: "~"))"
                            : "Back to your terminals")
         .task(id: tabs.count) {
@@ -257,23 +219,6 @@ private struct ChatStrip: View {
                 if let path = app.chooseFolder(startingIn: app.shellFolder) { app.openShell(in: path) }
             }
         }
-    }
-
-    @ViewBuilder
-    private func statusMark(_ service: ChatService) -> some View {
-        if app.isBusy(service) {
-            NotchSpinner(size: 11, lineWidth: 1.6)
-        } else if app.unread.contains(service) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(.green)
-        } else {
-            Circle().fill(.white.opacity(0.25)).frame(width: 7, height: 7).frame(width: 11)
-        }
-    }
-
-    private func statusText(_ service: ChatService) -> String {
-        if app.isBusy(service) { return "writing…" }
-        if app.unread.contains(service) { return "reply ready" }
-        return ""
     }
 }
 
@@ -454,8 +399,8 @@ private struct ProjectRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(hovering ? 0.08 : 0)))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(.blue, lineWidth: targeted ? 1.5 : 0))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(.blue, lineWidth: targeted ? 1.5 : 0))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture {
@@ -520,12 +465,8 @@ private struct NewFolderButton: View {
     var body: some View {
         Button { withAnimation { _ = app.newFolder() } } label: {
             Image(systemName: "folder.badge.plus")
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 24, height: 22)
-                .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.07)))
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white.opacity(0.7))
+        .buttonStyle(NotchIconButtonStyle(size: 26))
         .help("New folder for sessions (drag sessions onto it)")
     }
 }
@@ -539,12 +480,9 @@ private struct GroupingToggle: View {
             withAnimation(.easeOut(duration: 0.15)) { app.groupsAgentsByProject.toggle() }
         } label: {
             Image(systemName: app.groupsAgentsByProject ? "folder" : "list.bullet")
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 24, height: 22)
-                .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.07)))
+                .contentTransition(.symbolEffect(.replace))
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white.opacity(0.7))
+        .buttonStyle(NotchIconButtonStyle(size: 26))
         .help(app.groupsAgentsByProject ? "By project — show by status instead" : "By status — show by project instead")
     }
 }
@@ -676,7 +614,7 @@ struct UsageCard: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.07)))
+        .notchCard(radius: 12)
     }
 
     private func stat(_ label: String, _ tokens: Int) -> some View {
@@ -786,9 +724,9 @@ private struct SessionSearch: View {
                 .foregroundStyle(.white.opacity(0.5))
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.07)))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .notchField(radius: 13)
     }
 }
 
@@ -881,7 +819,7 @@ private struct AgentRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(hovering ? 0.08 : 0)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { app.open(agent) }
@@ -889,7 +827,7 @@ private struct AgentRow: View {
             Label(agent.name, systemImage: "sparkle")
                 .font(.system(size: 12, weight: .medium))
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(.black.opacity(0.8)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.black.opacity(0.8)))
                 .foregroundStyle(.white)
         }
         .contextMenu {
@@ -946,7 +884,7 @@ private struct NewAgentForm: View {
                 .focused($focused)
                 .onSubmit(start)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.1)))
+                .notchCard(radius: 12)
             HStack(spacing: 8) {
                 Menu {
                     Button("Choose or Make a Folder…", action: chooseFolder)
@@ -1010,8 +948,8 @@ private struct NewAgentForm: View {
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10)
-            .stroke(dropTargeted ? Color.accentColor : .white.opacity(0.15), lineWidth: dropTargeted ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .stroke(dropTargeted ? NotchStyle.accent(for: "chat") : .white.opacity(0.15), lineWidth: dropTargeted ? 2 : 1))
         .dropDestination(for: URL.self) { urls, _ in
             guard let path = urls.lazy.compactMap(Self.folder(of:)).first else { return false }
             app.agentDraftFolder = path

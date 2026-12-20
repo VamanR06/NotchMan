@@ -18,7 +18,7 @@ struct TodayView: View {
             } else {
                 HStack(alignment: .top, spacing: 16) {
                     column(columns.left, empty: "No meetings or sessions right now.")
-                    Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                    NotchDivider(.vertical)
                     column(columns.right, empty: "Nothing due today.")
                 }
             }
@@ -85,7 +85,7 @@ private struct NextMeetingCard: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5).fill(item.tint).frame(width: 3, height: 30)
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous).fill(item.tint).frame(width: 3, height: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -109,7 +109,7 @@ private struct NextMeetingCard: View {
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.07)))
+        .notchCard(radius: 12)
         .contentShape(Rectangle())
         .onTapGesture { item.open?.perform() }
     }
@@ -150,7 +150,7 @@ private struct CompactRow: View {
             }
         }
         .padding(.horizontal, 5).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(hovering ? 0.07 : 0)))
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(hovering ? 0.07 : 0)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { (item.open ?? item.primary)?.perform() }
@@ -264,7 +264,7 @@ private struct QuickAddField: View {
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(focused ? 0.12 : 0.06)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(focused ? 0.12 : 0.06)))
         .onChange(of: focused) { _, typing in app.setTyping(typing) }
         .onChange(of: app.focusRequest) { _, _ in
             NotchFocus.activateForTyping()

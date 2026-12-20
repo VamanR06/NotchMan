@@ -49,9 +49,9 @@ private struct DaySummary: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(app.now, format: .dateTime.weekday(.wide))
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.red)
+                .foregroundStyle(NotchStyle.accent(for: "calendar"))
             Text(app.now, format: .dateTime.day())
-                .font(.system(size: 34, weight: .semibold))
+                .font(.system(size: 38, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
             Text(app.now, format: .dateTime.month(.wide))
                 .font(.system(size: 11))
@@ -94,7 +94,7 @@ private struct HeadsUpBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2).fill(item.color).frame(width: 4, height: 34)
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(item.color).frame(width: 4, height: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                     .font(.system(size: 13, weight: .semibold))
@@ -136,7 +136,7 @@ private struct HeadsUpBanner: View {
             .help("Dismiss")
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+        .notchCard(radius: 12)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
@@ -331,7 +331,7 @@ private struct EventRow: View {
 
     private var row: some View {
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5)
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(item.color)
                 .frame(width: 3, height: 26)
             VStack(alignment: .leading, spacing: 1) {
@@ -374,7 +374,7 @@ private struct EventRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(hovering ? 0.08 : 0)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .opacity(isPast ? 0.45 : 1)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -492,7 +492,7 @@ private struct EventEditor: View {
         }
         .font(.system(size: 11))
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+        .notchCard(radius: 12)
         .onChange(of: allDay) { _, isAllDay in
             let calendar = Calendar.current
             if isAllDay {
@@ -589,7 +589,7 @@ private struct EventTimeEditor: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+        .notchCard(radius: 12)
         .onAppear { app.setEditing(true) }
         .onDisappear { app.setEditing(false) }
     }

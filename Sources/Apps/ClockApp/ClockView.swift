@@ -18,27 +18,17 @@ struct ClockView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            ForEach(ClockApp.Tab.allCases, id: \.self) { tab in
-                Button { app.tab = tab } label: {
-                    HStack(spacing: 4) {
-                        Text(tab.title).fontWeight(.semibold)
-                        if let mark = mark(for: tab) {
-                            Circle().fill(mark).frame(width: 5, height: 5)
-                        }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(.white.opacity(app.tab == tab ? 0.14 : 0)))
-                    .foregroundStyle(app.tab == tab ? .white : .white.opacity(0.6))
+            NotchTabs(ClockApp.Tab.allCases.map { tab in
+                NotchTabs.Tab(tab, tab.title) {
+                    if let mark = mark(for: tab) { NotchDot(mark, size: 5) }
                 }
-            }
+            }, selection: app.tab) { app.tab = $0 }
             Spacer()
             if app.isRinging {
                 Button { app.stopRinging() } label: {
                     Label("Silence", systemImage: "bell.slash.fill")
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(.orange))
-                        .foregroundStyle(.black)
                 }
+                .buttonStyle(.notchPrimary)
             }
         }
         .buttonStyle(.plain)
@@ -67,7 +57,7 @@ private struct ClockTab: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(now, format: .dateTime.hour().minute().second())
-                        .font(.system(size: 46, weight: .light).monospacedDigit())
+                        .font(.system(size: 48, weight: .light, design: .rounded).monospacedDigit())
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -81,7 +71,7 @@ private struct ClockTab: View {
                 .frame(width: 250, alignment: .leading)
                 .padding(.top, 4)
 
-                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                NotchDivider(.vertical)
 
                 worldClocks(now: now)
             }
@@ -143,11 +133,11 @@ private struct WorldClockRow: View {
                 .font(.system(size: 10))
                 .foregroundStyle(isDaytime ? .yellow.opacity(0.8) : .white.opacity(0.4))
             Text(now, format: Date.FormatStyle(timeZone: zone).hour().minute())
-                .font(.system(size: 20, weight: .light).monospacedDigit())
+                .font(.system(size: 20, weight: .light, design: .rounded).monospacedDigit())
                 .frame(minWidth: 70, alignment: .trailing)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.05)))
+        .notchCard(radius: 12)
     }
 
     private var isDaytime: Bool {
@@ -223,7 +213,7 @@ private struct TimerTab: View {
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(focused ? 0.12 : 0.06)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(focused ? 0.12 : 0.06)))
         .frame(maxWidth: .infinity)
         .onChange(of: focused) { _, typing in app.setTyping(typing) }
     }
@@ -251,7 +241,7 @@ private struct TimerCard: View {
                 .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(timer.hasRung ? "Done" : ClockFormat.countdown(timer.remaining(at: now)))
-                        .font(.system(size: 20, weight: .light).monospacedDigit())
+                        .font(.system(size: 20, weight: .light, design: .rounded).monospacedDigit())
                         .foregroundStyle(timer.hasRung ? .orange : timer.isRunning ? .white : .white.opacity(0.6))
                     Text(timer.label.isEmpty ? ClockFormat.spoken(timer.duration) : timer.label)
                         .font(.system(size: 10.5))
@@ -263,7 +253,7 @@ private struct TimerCard: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(timer.hasRung ? 0.1 : 0.06)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(timer.hasRung ? 0.1 : 0.06)))
     }
 
     private var tint: Color { timer.hasRung ? .orange : timer.isRunning ? .green : .white.opacity(0.4) }
@@ -306,7 +296,7 @@ private struct StopwatchTab: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(ClockFormat.stopwatch(watch.elapsed(at: now)))
-                        .font(.system(size: 46, weight: .light).monospacedDigit())
+                        .font(.system(size: 48, weight: .light, design: .rounded).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     HStack(spacing: 8) {
@@ -326,7 +316,7 @@ private struct StopwatchTab: View {
                 }
                 .frame(width: 270, alignment: .leading)
 
-                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                NotchDivider(.vertical)
 
                 laps(watch, now: now)
             }
@@ -366,7 +356,7 @@ private struct StopwatchTab: View {
         .font(.system(size: 12))
         .foregroundStyle(color)
         .padding(.vertical, 4)
-        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.06)).frame(height: 1) }
+        .overlay(alignment: .bottom) { NotchDivider() }
     }
 
     private func pill(_ title: String, tint: Color, text: Color, action: @escaping () -> Void) -> some View {
