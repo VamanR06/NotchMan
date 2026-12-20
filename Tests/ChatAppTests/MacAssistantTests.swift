@@ -131,6 +131,11 @@ import NotchKit
         #expect(ToolStep.decode(reader.text) == .reply("It's sunny. Take sunglasses."), "only the message after the tool")
     }
 
+    @Test func doItWaitsForYourConnectors() {
+        // Without it, `claude -p` started before Trello and the rest had connected, so they were missing at random.
+        #expect(MacAssistant.environment["MCP_CONNECTION_NONBLOCKING"] == "false")
+    }
+
     @Test func aConnectorThatDidntConnectIsReported() {
         var reader = MacAssistant.StatusReader()
         let initLine = #"{"type":"system","subtype":"init","mcp_servers":[{"name":"claude.ai Trello","status":"failed"},{"name":"claude.ai Notion","status":"connected"},{"name":"claude.ai Gmail","status":"pending"},{"name":"local","status":"failed"}]}"#
