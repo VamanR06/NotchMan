@@ -176,6 +176,12 @@ final class MacAssistant {
 }
 
 extension MacAssistant {
+    /// `claude -p` doesn't wait for your claude.ai connectors (Trello, Notion, …) by default: it starts the request
+    /// while they're still connecting (or before it has even fetched the list), so a request often ran without
+    /// them, at random. Measured: without this, Trello was "pending" with no tools; with it, connected with all 15,
+    /// every time, for about 0.9 s more at startup.
+    static let environment = ["MCP_CONNECTION_NONBLOCKING": "false"]
+
     /// Claude Code's MCP health check (`claude mcp list`): connecting to each server refreshes your claude.ai
     /// connectors, so the next run has them. Gives up after a minute.
     static func reconnectConnectors(claude path: String) async {
@@ -229,6 +235,7 @@ extension ChatApp {
             progress(MacAssistant.StatusReader.starting)
             let unavailable = ClaudeProcess.Locked<[String]>([])
             let answer = try await ClaudeProcess.stream(path, arguments, timeout: 600,
+                                                        environment: MacAssistant.environment,
                                                         reader: MacAssistant.StatusReader.self) { status in
                 let step = ToolStep.decode(status)
                 if step.isUnavailableConnector {
