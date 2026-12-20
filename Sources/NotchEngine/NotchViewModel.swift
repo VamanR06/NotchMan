@@ -234,6 +234,18 @@ final class NotchViewModel {
     var topCornerRadius: CGFloat { state == .expanded ? 14 : 6 }
     var bottomCornerRadius: CGFloat { state == .expanded ? NotchStyle.shellRadius : isHovering ? 12 : 10 }
 
+    /// How the shape animates its next change of size: springy opening, calm closing, quick between apps.
+    private(set) var shapeAnimation: Animation = NotchStyle.open
+    /// False from switching apps until the shape has (nearly) reached the new app's size; the app's content is hidden
+    /// meanwhile, then fades in.
+    private(set) var appContentRevealed = true
+    @ObservationIgnored private var revealTask: Task<Void, Never>?
+    static let switchSpring = Animation.spring(response: 0.22, dampingFraction: 1)
+    /// About how long `switchSpring` takes to get (nearly) there.
+    static let switchGrowDelay = 0.34
+    /// About how long `NotchStyle.open` takes to get most of the way open.
+    static let openContentDelay = 0.24
+
     /// How much the closed notch swells under the pointer.
     static let hoverSwell = CGSize(width: 14, height: 3)
 
@@ -459,7 +471,10 @@ final class NotchViewModel {
         pendingCollapse?.cancel()
         pendingCollapse = nil
         let opening = state == .collapsed
-        if opening { frozenRecents = recentAppIDs }
+        if opening {
+            frozenRecents = recentAppIDs
+            shapeAnimation = NotchStyle.open
+        }
         withAnimation(NotchStyle.open) {
             isHovering = false
             state = .expanded
@@ -482,6 +497,9 @@ final class NotchViewModel {
     }
 
     func collapse() {
+        shapeAnimation = NotchStyle.close
+        revealTask?.cancel()
+        appContentRevealed = true
         if state == .expanded { onClosed?() }
         attentionExpansion = false
         // Holds last for one opening: the next time, moving away closes the notch again until re-held.
@@ -527,6 +545,21 @@ final class NotchViewModel {
         if state == .expanded, appID != selectedAppID {
             // Remember the larger of the old shape and any earlier grace area, so quick switches chain.
             selectionGraceRect = selectionGraceRect.map { $0.union(hitRect) } ?? hitRect
+            let before = expandedSize
+            let after = apps.first { $0.id == appID }.map {
+                CGSize(width: $0.expandedWidth, height: geometry.notchSize.height + $0.expandedHeight + expandedBottomPadding)
+            } ?? before
+            // The shape resizes quickly between apps; a bigger app waits for it, since its lists and fields (native
+            // views) can't be clipped to a shape that's still growing.
+            shapeAnimation = Self.switchSpring
+            let grows = after.height > before.height + 1 || after.width > before.width + 1
+            appContentRevealed = false
+            revealTask?.cancel()
+            revealTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(grows ? Self.switchGrowDelay : 0.03))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.16)) { self?.appContentRevealed = true }
+            }
         }
         withAnimation(NotchStyle.snappy) {
             selectedAppID = appID

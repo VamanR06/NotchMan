@@ -26,7 +26,7 @@ struct NotchRootView: View {
                         .frame(width: model.expandedSize.width, height: model.expandedSize.height, alignment: .top)
                         .transition(.asymmetric(
                             // Waits until the shape is mostly open, so nothing shows before there's room for it.
-                            insertion: .emerge.animation(.easeOut(duration: 0.22).delay(0.14)),
+                            insertion: .emerge.animation(.easeOut(duration: 0.2).delay(NotchViewModel.openContentDelay)),
                             removal: .opacity.animation(.easeOut(duration: 0.1))
                         ))
                 }
@@ -44,8 +44,8 @@ struct NotchRootView: View {
                                 notchHeight: model.geometry.notchSize.height)
             )
             .offset(x: model.shapeOffsetX)
-            .animation(model.state == .expanded ? NotchStyle.open : NotchStyle.close, value: model.shapeSize)
-            .animation(model.state == .expanded ? NotchStyle.open : NotchStyle.close, value: model.shapeOffsetX)
+            .animation(model.shapeAnimation, value: model.shapeSize)
+            .animation(model.shapeAnimation, value: model.shapeOffsetX)
             .scaleEffect(model.pulsing ? 1.08 : 1, anchor: .top)
 
             Spacer(minLength: 0)
@@ -166,9 +166,12 @@ struct NotchRootView: View {
                     // Buttons an app leaves unstyled get the notch's pill instead of the system's bezel.
                     .buttonStyle(.notchPill)
                     .id(app.id)
-                    // Switching apps: the old one goes at once, the new one fades in as the shape settles.
-                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.1)),
-                                            removal: .opacity.animation(.easeOut(duration: 0.06))))
+                    // Switching apps: the old one goes at once and the new one waits, hidden, until the shape has
+                    // grown to fit it (its lists and fields are native views, which a growing shape can't clip),
+                    // then fades in. Kept out of the shape's own animation, which would otherwise cross-fade them.
+                    .opacity(model.appContentRevealed ? 1 : 0)
+                    .transition(.identity)
+                    .transaction(value: model.selectedAppID) { $0.animation = nil }
                     .frame(maxWidth: .infinity)
                     .frame(height: app.expandedHeight)
                     .padding(.top, 6)
