@@ -16,6 +16,15 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   Apple's continuous corners, rounded numerals. The command bar shows results on small icon tiles with a tinted
   selection. The Agents tab lost a row: the chats' states live on their tabs, and Terminal, Usage and New agent
   sit beside the search.
+- **The dock is the same everywhere:** Today, your three most recently used apps (like ⌘Tab), then All Apps,
+  whichever app is open. The order is set when the notch opens and stays put while it's open.
+
+### Fixed
+- Opening the notch or switching apps no longer shows content outside the notch for a moment: native views (lists,
+  text fields, web views) ignored the rounded clip, and content faded in before the shape had grown.
+- Tables in a Session reply that's still being written: they were read off the terminal as box drawings and came out
+  garbled. They're turned back into tables now (both of Claude Code's layouts, with wrapped cells joined), and a
+  wide table's row separators no longer cut the reply short.
 
 ### Added
 - **Talk to the notch.** Hold ⌥Space, speak, let go, or say "Scott, …" (Listen for "Scott" in Settings → General →

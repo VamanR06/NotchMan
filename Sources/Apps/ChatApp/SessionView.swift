@@ -241,7 +241,8 @@ struct AgentSessionView: View {
                     }
                     if let liveReply {
                         Gutter(mark: "⏺", color: .white.opacity(0.85)) {
-                            MarkdownView(text: liveReply)
+                            // Read off the terminal, so its tables are box drawings: back to Markdown first.
+                            MarkdownView(text: TerminalMarkdown.unrender(liveReply))
                         }
                         .transition(.opacity)
                     }

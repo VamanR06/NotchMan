@@ -25,7 +25,8 @@ struct NotchRootView: View {
                     expandedContent
                         .frame(width: model.expandedSize.width, height: model.expandedSize.height, alignment: .top)
                         .transition(.asymmetric(
-                            insertion: .emerge.animation(.spring(response: 0.38, dampingFraction: 0.9).delay(0.06)),
+                            // Waits until the shape is mostly open, so nothing shows before there's room for it.
+                            insertion: .emerge.animation(.easeOut(duration: 0.22).delay(0.14)),
                             removal: .opacity.animation(.easeOut(duration: 0.1))
                         ))
                 }
@@ -33,6 +34,10 @@ struct NotchRootView: View {
             .frame(width: model.shapeSize.width, height: model.shapeSize.height, alignment: .top)
             // No focus rings on the notch's buttons (with Full Keyboard Access on, taking the keyboard drew them).
             .focusEffectDisabled()
+            // Native views inside (scroll views, text fields, web views) ignore a shape's mask but respect a
+            // rectangular clip, so clip to the frame first; then the shape rounds the corners of everything else.
+            .clipped()
+            .compositingGroup()
             .clipShape(shape)
             .background(
                 ShellBackground(shape: shape, accent: accent, isOpen: model.state == .expanded,
@@ -161,7 +166,9 @@ struct NotchRootView: View {
                     // Buttons an app leaves unstyled get the notch's pill instead of the system's bezel.
                     .buttonStyle(.notchPill)
                     .id(app.id)
-                    .transition(.emerge)
+                    // Switching apps: the old one goes at once, the new one fades in as the shape settles.
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.1)),
+                                            removal: .opacity.animation(.easeOut(duration: 0.06))))
                     .frame(maxWidth: .infinity)
                     .frame(height: app.expandedHeight)
                     .padding(.top, 6)
@@ -242,13 +249,12 @@ private struct Emerge: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(active ? 0 : 1)
-            .scaleEffect(active ? 0.96 : 1, anchor: .top)
-            .blur(radius: active ? 5 : 0)
+            .scaleEffect(active ? 0.97 : 1, anchor: .top)
     }
 }
 
 extension AnyTransition {
-    /// Content rising into focus out of the notch: fades in, settles from slightly small and soft.
+    /// Content rising out of the notch: fades in, settling from slightly small.
     static var emerge: AnyTransition {
         .modifier(active: Emerge(active: true), identity: Emerge(active: false))
     }

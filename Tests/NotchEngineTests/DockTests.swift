@@ -26,21 +26,46 @@ private final class DockApp: NotchApp {
         screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
         notchSize: CGSize(width: 185, height: 32), centerX: 756, hasNotch: true)
 
+    private let ids = (1...8).map { "app\($0)" }
+
     @Test func everythingShowsWhenItFits() {
-        let slots = NotchViewModel.dockSlots(count: 4, selected: 2, fitting: 5)
-        #expect(slots.indices == [0, 1, 2, 3])
+        let slots = NotchViewModel.dockSlots(apps: ["a", "b", "c", "d", "e"], recents: ["d"], selected: "c", count: 3)
+        #expect(slots.shown == ["a", "b", "c", "d", "e"])
         #expect(!slots.overflow)
     }
 
-    @Test func theLastSlotBecomesAllAppsWhenTheyDoNot() {
-        let slots = NotchViewModel.dockSlots(count: 8, selected: 1, fitting: 5)
-        #expect(slots.indices == [0, 1, 2, 3])
+    @Test func theFirstAppThenTheMostRecentThenAllApps() {
+        let slots = NotchViewModel.dockSlots(apps: ids, recents: ["app6", "app1", "app3", "app8", "app2"],
+                                             selected: "app6", count: 3)
+        #expect(slots.shown == ["app1", "app6", "app3", "app8"])
         #expect(slots.overflow)
     }
 
-    @Test func aHiddenSelectedAppTakesTheSlotBeforeAllApps() {
-        let slots = NotchViewModel.dockSlots(count: 8, selected: 6, fitting: 5)
-        #expect(slots.indices == [0, 1, 2, 6])
+    @Test func withFewRecentsTheRestFillInDockOrder() {
+        let slots = NotchViewModel.dockSlots(apps: ids, recents: ["app5"], selected: "app5", count: 3)
+        #expect(slots.shown == ["app1", "app5", "app2", "app3"])
+    }
+
+    @Test func aHiddenSelectedAppTakesTheLastRecentSlot() {
+        let slots = NotchViewModel.dockSlots(apps: ids, recents: ["app2", "app3", "app4"], selected: "app7", count: 3)
+        #expect(slots.shown == ["app1", "app2", "app3", "app7"])
+    }
+
+    @Test func theSameCountForEveryAppAndItStaysPutWhileOpen() {
+        UserDefaults.standard.removeObject(forKey: NotchViewModel.recentAppsKey)
+        let apps = [DockApp("app1", width: 720)] + (2...8).map { DockApp("app\($0)", width: $0 == 5 ? 560 : 620) }
+        let model = NotchViewModel(apps: apps, geometry: geometry)
+        model.select("app6")
+        model.select("app4")
+        model.expand()
+        #expect(model.dockApps.shown.map(\.id) == ["app1", "app4", "app6", "app2"])
+        model.select("app5")
+        // Narrower app, same number of icons; the order doesn't jump while open, and app5 shows as it's selected.
+        #expect(model.dockApps.shown.map(\.id) == ["app1", "app4", "app6", "app5"])
+        model.collapse()
+        model.expand()
+        #expect(model.dockApps.shown.map(\.id) == ["app1", "app5", "app4", "app6"])
+        UserDefaults.standard.removeObject(forKey: NotchViewModel.recentAppsKey)
     }
 
     @Test func eightAppsNoLongerRunUnderTheNotch() {

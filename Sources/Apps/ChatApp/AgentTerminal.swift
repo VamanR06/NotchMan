@@ -333,8 +333,10 @@ final class AgentTerminal: Identifiable {
         for line in lines[(start + 1)..<end] {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             // Below the reply: Claude's status line, a step's result, or your next prompt echoed.
+            // A rule ends it only when it spans the terminal like Claude's own frames do: a stacked table's row
+            // separator (at most 40 wide) is part of the reply.
             if isStatusLine(trimmed) || trimmed.hasPrefix("⎿") || trimmed.hasPrefix("❯") || trimmed.hasPrefix("> ")
-                || ClaudePrompt.isRule(trimmed) { break }
+                || (ClaudePrompt.isRule(trimmed) && trimmed.count > 40) { break }
             body.append(line.hasPrefix("  ") ? String(line.dropFirst(2)) : line)
         }
         let text = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)

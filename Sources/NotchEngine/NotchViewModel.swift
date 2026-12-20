@@ -7,7 +7,11 @@ final class NotchViewModel {
 
     private(set) var state: State = .collapsed
     var selectedAppID: String {
-        didSet { if selectedAppID != oldValue { onSharedChange?(self) } }
+        didSet {
+            guard selectedAppID != oldValue else { return }
+            noteUsed(selectedAppID)
+            onSharedChange?(self)
+        }
     }
     /// The app shown or the pin changed: the engine copies it to the notches on other displays, so every notch
     /// shows the same thing.
@@ -181,24 +185,46 @@ final class NotchViewModel {
         max(0, (expandedSize.width - geometry.notchSize.width) / 2 - expandedSideInset)
     }
 
-    /// The apps in the dock row beside the notch, and whether the rest wait behind the All Apps button.
-    var dockApps: (shown: [any NotchApp], overflow: Bool) {
-        let fitting = Int((expandedWingWidth + dockSpacing) / (dockItemWidth + dockSpacing))
-        let selected = apps.firstIndex { $0.id == selectedAppID }
-        let slots = Self.dockSlots(count: apps.count, selected: selected, fitting: fitting)
-        return (slots.indices.map { apps[$0] }, slots.overflow)
+    /// How many recently used apps the dock shows between the first app (Today) and All Apps. The same for every
+    /// app, however wide its notch.
+    static let dockRecentCount = 3
+    static let recentAppsKey = "dockRecentApps"
+
+    /// App ids by when you last used them, newest first (like ⌘Tab). Kept across launches.
+    private(set) var recentAppIDs: [String] = UserDefaults.standard.stringArray(forKey: NotchViewModel.recentAppsKey) ?? []
+    /// The recents the dock shows while open: fixed when the notch opens, so icons don't move under the pointer.
+    private var frozenRecents: [String]?
+
+    private func noteUsed(_ appID: String) {
+        recentAppIDs.removeAll { $0 == appID }
+        recentAppIDs.insert(appID, at: 0)
+        if recentAppIDs.count > 20 { recentAppIDs.removeLast(recentAppIDs.count - 20) }
+        UserDefaults.standard.set(recentAppIDs, forKey: Self.recentAppsKey)
     }
 
-    /// Which apps get the `fitting` slots beside the notch. When they don't all fit, the last slot is the All
-    /// Apps button, the first ones keep their places, and the selected app takes the slot before the button so
-    /// it's always in view.
-    static func dockSlots(count: Int, selected: Int?, fitting: Int) -> (indices: [Int], overflow: Bool) {
-        guard count > fitting else { return (Array(0..<count), false) }
-        var indices = Array(0..<max(0, fitting - 1))
-        if let selected, !indices.contains(selected), !indices.isEmpty {
-            indices[indices.count - 1] = selected
+    /// The apps in the dock row beside the notch, and whether the rest wait behind the All Apps button.
+    var dockApps: (shown: [any NotchApp], overflow: Bool) {
+        let ids = Self.dockSlots(apps: apps.map(\.id), recents: frozenRecents ?? recentAppIDs,
+                                 selected: selectedAppID, count: Self.dockRecentCount)
+        let byID = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return (ids.shown.compactMap { byID[$0] }, ids.overflow)
+    }
+
+    /// The dock: the first app always, then the `count` most recently used others (then the rest in dock order,
+    /// if few have been used), then All Apps. The selected app is always in view: if it isn't among them, it
+    /// takes the last recent slot. When everything fits in those slots plus All Apps' place, all show in order.
+    static func dockSlots(apps: [String], recents: [String], selected: String?,
+                          count: Int) -> (shown: [String], overflow: Bool) {
+        guard apps.count > count + 2 else { return (apps, false) }
+        guard let first = apps.first else { return ([], false) }
+        let others = Array(apps.dropFirst())
+        let used = recents.filter { $0 != first && others.contains($0) }
+        let ordered = used + others.filter { !used.contains($0) }
+        var middle = Array(ordered.prefix(count))
+        if let selected, selected != first, !middle.contains(selected), others.contains(selected) {
+            middle[middle.count - 1] = selected
         }
-        return (indices, true)
+        return ([first] + middle, true)
     }
 
     func toggleLauncher() {
@@ -433,6 +459,7 @@ final class NotchViewModel {
         pendingCollapse?.cancel()
         pendingCollapse = nil
         let opening = state == .collapsed
+        if opening { frozenRecents = recentAppIDs }
         withAnimation(NotchStyle.open) {
             isHovering = false
             state = .expanded
@@ -476,6 +503,7 @@ final class NotchViewModel {
             isHovering = false
             state = .collapsed
         }
+        frozenRecents = nil
         if hadKeyboard { onCollapse?() }
     }
 
