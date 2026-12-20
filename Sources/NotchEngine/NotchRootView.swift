@@ -10,6 +10,10 @@ struct NotchRootView: View {
     let openSettings: () -> Void
     let openCommandBar: () -> Void
     let closeCommandBar: () -> Void
+    /// The voice panel's ✕: stops it and puts the answer away.
+    var closeVoice: () -> Void = {}
+    /// The voice chip in the top row: back to the answer you switched away from.
+    var showVoice: () -> Void = {}
 
     var body: some View {
         let shape = NotchShape(topRadius: model.topCornerRadius, bottomRadius: model.bottomCornerRadius)
@@ -122,23 +126,24 @@ struct NotchRootView: View {
             .clipped()
     }
 
-    @ViewBuilder private var expandedContent: some View {
-        if model.isVoiceShown {
-            // Talking to it: nothing but the voice panel, in a small notch.
-            VStack(spacing: 0) {
-                Color.clear.frame(height: model.geometry.notchSize.height)
-                VoicePanel(session: voice, capture: capture)
+    /// The dock row stays while you talk to it, so the rest of the notch is a click away; the voice panel takes the
+    /// app's place below it.
+    private var expandedContent: some View {
+        VStack(spacing: 0) {
+            topRow
+            if model.isVoiceShown {
+                VoicePanel(session: voice, capture: capture, close: closeVoice)
+                    .transition(.opacity)
+            } else {
+                appContent
             }
-            .padding(.horizontal, model.expandedSideInset)
-            .padding(.bottom, model.expandedBottomPadding)
-            .transition(.opacity)
-        } else {
-            appContent
         }
+        .padding(.horizontal, model.expandedSideInset)
+        .padding(.bottom, model.expandedBottomPadding)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private var appContent: some View {
-        VStack(spacing: 0) {
+    private var topRow: some View {
             // Top row sits beside the physical notch; the center stays empty.
             HStack(spacing: 0) {
                 DockView(model: model)
@@ -147,6 +152,9 @@ struct NotchRootView: View {
                 // Just two controls: the dock already says which app this is, and "keep open" lives in the menu
                 // (a pin shows here only while it's on, to turn it off).
                 HStack(spacing: 4) {
+                    if voice.hasResult && !model.isVoiceShown {
+                        VoiceChip(working: voice.phase == .working, action: showVoice)
+                    }
                     if model.isPinned { PinButton(model: model) }
                     Button(action: openCommandBar) {
                         Image(systemName: "magnifyingglass")
@@ -160,7 +168,9 @@ struct NotchRootView: View {
             .frame(height: model.geometry.notchSize.height)
             // Above the app's content, so dock name labels can hang over it.
             .zIndex(1)
+    }
 
+    @ViewBuilder private var appContent: some View {
             if let app = model.selectedApp {
                 app.makeExpandedView()
                     // Buttons an app leaves unstyled get the notch's pill instead of the system's bezel.
@@ -186,10 +196,22 @@ struct NotchRootView: View {
                         }
                     }
             }
+    }
+}
+
+/// The spoken answer you switched away from, waiting in the top row: click to see it again.
+private struct VoiceChip: View {
+    let working: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "waveform")
+                .symbolEffect(.variableColor.iterative, isActive: working)
         }
-        .padding(.horizontal, model.expandedSideInset)
-        .padding(.bottom, model.expandedBottomPadding)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .buttonStyle(NotchIconButtonStyle(isOn: true))
+        .environment(\.notchAccent, NotchStyle.accent(for: "voice"))
+        .help(working ? "Still working on what you said" : "What you asked, and the answer")
     }
 }
 

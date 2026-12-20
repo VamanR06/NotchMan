@@ -18,6 +18,14 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   sit beside the search.
 - **The dock is the same everywhere:** Today, your three most recently used apps (like ⌘Tab), then All Apps,
   whichever app is open. The order is set when the notch opens and stays put while it's open.
+- **Voice:**
+  - The panel shows everything you said, not one cut-off line.
+  - A spoken answer stays on screen until you close it (✕ or Esc). A click elsewhere only stops it talking and
+    gives your clicks and typing back to the app you clicked.
+  - The dock row stays above the voice panel, so the rest of the notch is still a click away. Picking an app
+    tucks the answer behind a waveform chip in the top row; click the chip to see it again.
+  - Do it lists each tool call as it goes, with the call underneath (the command, the page, the Trello call).
+    Once it answers, the steps fold into one line you can open.
 - **Jobs:** the pipeline column counts every stage (To apply, Applied, OA, Interview, Pending, Offer, Rejected),
   four to a row, with empty ones dimmed.
 

@@ -113,7 +113,7 @@ final class CommandBarModel {
             do {
                 let text = try await produce { partial in
                     guard !Task.isCancelled, self?.answer?.isDone == false else { return }
-                    self?.answer?.text = partial
+                    self?.answer?.text = ToolStep.title(of: partial)
                 }
                 guard !Task.isCancelled else { return }
                 self?.answer?.text = text

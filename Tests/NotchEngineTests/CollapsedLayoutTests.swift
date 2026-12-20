@@ -154,6 +154,32 @@ private final class FakeApp: NotchApp {
         #expect(model.heldApps.isEmpty, "the hold ends with the notch closing")
     }
 
+    @Test func aSpokenAnswerStaysUntilYouCloseIt() async throws {
+        let model = NotchViewModel(apps: [FakeApp("chat", activity: nil), FakeApp("clock", activity: nil)],
+                                   geometry: geometry)
+        var quieted = 0
+        model.voiceHasResult = { true }
+        model.onVoiceClickedOutside = { quieted += 1 }
+        model.expand()
+        model.isVoiceShown = true
+        model.keyboardHeld = true
+        let outside = CGPoint(x: 100, y: 100)
+        model.clickedOutside(at: outside)
+        #expect(model.state == .expanded, "a click elsewhere doesn't close the answer")
+        #expect(quieted == 1, "it only stops it talking")
+        #expect(!model.holdsClicks, "and clicks go to whatever you clicked")
+        model.mouseMoved(to: outside)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.state == .expanded, "nor does moving the mouse away")
+        model.userSelect("clock")
+        #expect(!model.isVoiceShown, "picking an app puts the answer behind its chip")
+        model.clickedOutside(at: outside)
+        #expect(model.state == .expanded, "unheld now: a click outside does nothing; the mouse leaving closes it")
+        model.mouseMoved(to: outside)
+        for _ in 0..<20 where model.state == .expanded { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(model.state == .collapsed)
+    }
+
     @Test func unheldNotchClosesWhenTheMouseLeaves() async throws {
         let model = NotchViewModel(apps: [FakeApp("chat", activity: nil)], geometry: geometry)
         model.expand()

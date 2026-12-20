@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import NotchKit
 @testable import ChatApp
 
 @MainActor @Suite struct MacAssistantTests {
@@ -109,9 +110,10 @@ import Testing
         #expect(reader.text == "Thinking")
         let changed = reader.feed(lines[0] + "\n")
         #expect(changed)
-        #expect(reader.text == "Searching Trello", "a step, not its commentary")
+        #expect(ToolStep.title(of: reader.text) == "Searching Trello", "a step, not its commentary")
+        #expect(ToolStep.decode(reader.text) == ToolStep(title: "Searching Trello", detail: "trelloSearch", index: 1))
         _ = reader.feed(lines[1] + "\n" + lines[2] + "\n")
-        #expect(reader.text == "Searching Trello")
+        #expect(ToolStep.title(of: reader.text) == "Searching Trello")
         #expect(reader.result == "Your next card is Deploy.")
     }
 

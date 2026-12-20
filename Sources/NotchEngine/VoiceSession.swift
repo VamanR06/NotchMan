@@ -40,6 +40,17 @@ final class VoiceSession {
     var live = ""
     /// What a task is doing right now ("Opening trello.com"), while it works.
     private(set) var status = ""
+    /// Each tool call the task made, in order: what it was doing, and the call itself.
+    private(set) var steps: [ToolStep] = []
+    /// Something worth keeping on screen: a reply, an error, or a task still working (not just listening).
+    var hasResult: Bool {
+        switch phase {
+        case .working, .answered, .failed: true
+        // Listening for a follow-up: the answer it gave is still the thing on screen.
+        case .listening, .transcribing: !question.isEmpty
+        default: false
+        }
+    }
     /// You closed the notch while it was working: it carries on, and says when it's done (Esc cancels instead).
     private(set) var inBackground = false
     /// It finished while hidden and you haven't looked yet: opening the notch shows it.
@@ -77,8 +88,16 @@ final class VoiceSession {
         reply = ""
         live = ""
         status = ""
+        steps = []
         resultSymbol = nil
         phase = .listening
+    }
+
+    /// The notch closed or you clicked elsewhere: stop listening for more, but keep the result on hand.
+    func stopFollowingUp() {
+        followUp = nil
+        question = ""
+        if phase == .listening || phase == .transcribing { phase = heard.isEmpty ? .idle : .answered }
     }
 
     /// Its panel is showing again: the result shows there, not as a badge.
@@ -114,6 +133,7 @@ final class VoiceSession {
         heard = text
         live = ""
         status = ""
+        steps = []
         inBackground = false
         reply = ""
         resultSymbol = nil
@@ -261,7 +281,16 @@ final class VoiceSession {
                 defer { NotchSpeech.shared.voiceTaskRunning = false }
                 do {
                     let text = try await produce { partial in
-                        if showsStatus { self?.status = partial } else { self?.reply = partial }
+                        guard let self else { return }
+                        if showsStatus {
+                            let step = ToolStep.decode(partial)
+                            self.status = step.title
+                            if step.index > 0, !self.steps.contains(where: { $0.index == step.index }) {
+                                self.steps.append(step)
+                            }
+                        } else {
+                            self.reply = partial
+                        }
                     }
                     guard !Task.isCancelled, let self else { return }
                     self.reply = text

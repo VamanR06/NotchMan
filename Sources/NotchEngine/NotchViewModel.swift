@@ -269,10 +269,10 @@ final class NotchViewModel {
 
     /// Size of the shape when expanded with the selected app.
     /// The open notch while you talk to it: just big enough for what you said and the reply.
-    static let voiceSize = CGSize(width: 560, height: 132)
+    static let voiceSize = CGSize(width: 640, height: 132)
     /// Taller for a longer reply (set by the engine; at most `maxVoiceHeight`).
     var voiceContentHeight: CGFloat = NotchViewModel.voiceSize.height
-    static let maxVoiceHeight: CGFloat = 360
+    static let maxVoiceHeight: CGFloat = 420
 
     var expandedSize: CGSize {
         if isVoiceShown {
@@ -379,7 +379,7 @@ final class NotchViewModel {
                 // Still inside where the notch was before switching apps.
                 pendingCollapse?.cancel()
                 pendingCollapse = nil
-            } else if !attentionExpansion, !isPinned, !isMenuOpen, !isHeld, pendingCollapse == nil {
+            } else if !attentionExpansion, !isPinned, !isMenuOpen, !isHeld, !voiceStaysOpen, pendingCollapse == nil {
                 selectionGraceRect = nil
                 scheduleCollapse(after: .milliseconds(250))
             }
@@ -392,9 +392,22 @@ final class NotchViewModel {
     var holdsClicks: Bool { state == .expanded && keyboardHeld && !isPinned }
 
     func clickedOutside(at point: CGPoint) {
-        guard state == .expanded, isHeld, !isPinned, !contains(point, slack: 4) else { return }
+        guard state == .expanded, !isPinned, !contains(point, slack: 4) else { return }
+        // A spoken answer stays up: the click only quiets it, and gives the keyboard (and clicks) back.
+        if voiceStaysOpen {
+            keyboardHeld = false
+            onVoiceClickedOutside()
+            return
+        }
+        guard isHeld else { return }
         collapse()
     }
+
+    /// The voice panel shows an answer (or a task still working): it stays open until you close it, wherever you
+    /// click or move the mouse.
+    var voiceStaysOpen: Bool { state == .expanded && isVoiceShown && voiceHasResult() }
+    @ObservationIgnored var voiceHasResult: () -> Bool = { false }
+    @ObservationIgnored var onVoiceClickedOutside: () -> Void = {}
 
     /// Shows the app that claims this opening, now and once a moment later (its check may still be running),
     /// unless the user has picked an app themselves by then.
@@ -538,6 +551,8 @@ final class NotchViewModel {
     /// A switch you made (dock, ⌘-number, a command): apps hear about it, so one that claims openings can yield.
     func userSelect(_ appID: String) {
         apps.forEach { $0.userSwitched(to: appID) }
+        // Off to an app: the voice answer waits behind its chip in the top row.
+        if isVoiceShown { withAnimation(NotchStyle.snappy) { isVoiceShown = false } }
         select(appID)
     }
 

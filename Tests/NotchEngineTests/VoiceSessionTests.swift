@@ -94,6 +94,36 @@ import Testing
         #expect(session.reply == "Moved it to Doing.")
     }
 
+    @Test func eachToolCallIsAStepAndTheAnswerOutlastsAClickAway() async throws {
+        let log = Log()
+        let session = session(log)
+        session.commands = { _ in
+            NotchCommands(fallbacks: [CommandItem(id: VoiceRouting.doItRow, title: "Do it", symbol: "wand.and.stars",
+                                                  kind: "Claude", answer: { progress in
+                progress("Thinking")
+                progress(ToolStep(title: "Reading Trello", detail: "trelloReadBoard(boardId: 1)", index: 1).encoded)
+                progress(ToolStep(title: "Reading Trello", detail: "trelloReadCard(cardId: 2)", index: 2).encoded)
+                progress(ToolStep(title: "Updating Trello", detail: "trelloWriteCard(cardId: 2)", index: 3).encoded)
+                return "Moved it."
+            })])
+        }
+        session.handle("move the top card to done")
+        for _ in 0..<100 where session.phase != .answered { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.steps.map(\.title) == ["Reading Trello", "Reading Trello", "Updating Trello"],
+                "the same kind of call twice is two steps")
+        #expect(session.steps.first?.detail == "trelloReadBoard(boardId: 1)")
+        #expect(session.status == "Updating Trello", "the status line is just the words")
+        #expect(session.hasResult)
+        // It listens a moment for a follow-up; clicking away stops that but keeps the answer.
+        session.listenForFollowUp()
+        #expect(session.hasResult, "listening after an answer still has the answer on screen")
+        session.stopFollowingUp()
+        #expect(session.phase == .answered)
+        #expect(session.reply == "Moved it.")
+        session.startListening()
+        #expect(session.steps.isEmpty, "a new request starts a new list")
+    }
+
     @Test func aQuestionBackIsAnsweredByVoiceAndGoesBackToDoIt() async throws {
         let log = Log()
         let session = session(log)
