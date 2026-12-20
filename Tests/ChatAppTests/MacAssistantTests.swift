@@ -131,6 +131,16 @@ import NotchKit
         #expect(ToolStep.decode(reader.text) == .reply("It's sunny. Take sunglasses."), "only the message after the tool")
     }
 
+    @Test func aConnectorThatDidntConnectIsReported() {
+        var reader = MacAssistant.StatusReader()
+        let initLine = #"{"type":"system","subtype":"init","mcp_servers":[{"name":"claude.ai Trello","status":"failed"},{"name":"claude.ai Notion","status":"connected"},{"name":"claude.ai Gmail","status":"pending"},{"name":"local","status":"failed"}]}"#
+        let changed = reader.feed(initLine + "\n")
+        #expect(changed)
+        let step = ToolStep.decode(reader.text)
+        #expect(step.isUnavailableConnector)
+        #expect(step.title.components(separatedBy: "\n") == ["Trello", "Gmail"], "only claude.ai connectors, not connected")
+    }
+
     @Test func gateAnswersInPreToolUseShape() {
         let output = MacAssistant.gateOutput(allow: false, reason: "no")
         let specific = output["hookSpecificOutput"] as? [String: String]

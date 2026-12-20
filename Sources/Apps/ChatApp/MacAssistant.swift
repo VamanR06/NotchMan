@@ -175,9 +175,32 @@ final class MacAssistant {
             """)
 }
 
+extension MacAssistant {
+    /// Claude Code's MCP health check (`claude mcp list`): connecting to each server refreshes your claude.ai
+    /// connectors, so the next run has them. Gives up after a minute.
+    static func reconnectConnectors(claude path: String) async {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["mcp", "list"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
+        let finished = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in finished.continuation.finish() }
+        guard (try? process.run()) != nil else { return }
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(60))
+            if process.isRunning { process.terminate() }
+        }
+        for await _ in finished.stream {}
+        timeout.cancel()
+    }
+}
+
 extension ChatApp {
     /// Runs "Do it" for `request`, passing Claude's reply to `progress` as it streams in. Cancelling stops it.
-    func doIt(_ request: String, progress: @escaping @MainActor (String) -> Void) async throws -> String {
+    func doIt(_ request: String, retried: Bool = false,
+              progress: @escaping @MainActor (String) -> Void) async throws -> String {
         guard let path = await agentMonitor.claudePath() else { throw Shell.ShellError.failed("Claude Code (claude) wasn't found.") }
         let front = IntentContext.current().frontmostApp
         let session = macAssistant.session()
@@ -204,11 +227,28 @@ extension ChatApp {
             // While it works, `progress` gets one short line about what it's doing ("Opening trello.com"), not its
             // running commentary; the answer is only the final reply.
             progress(MacAssistant.StatusReader.starting)
+            let unavailable = ClaudeProcess.Locked<[String]>([])
             let answer = try await ClaudeProcess.stream(path, arguments, timeout: 600,
                                                         reader: MacAssistant.StatusReader.self) { status in
+                let step = ToolStep.decode(status)
+                if step.isUnavailableConnector {
+                    unavailable.update { $0 += step.title.components(separatedBy: "\n") }
+                    return
+                }
                 Task { @MainActor in progress(status) }
             }
             let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            // A connector it needed (Trello, …) didn't connect this time. Claude Code's health check reconnects them
+            // (what /mcp or `claude mcp list` in a terminal did by hand): run it, then try once more, fresh.
+            let missed = unavailable.update { $0 }.filter {
+                request.localizedCaseInsensitiveContains($0) || trimmed.localizedCaseInsensitiveContains($0)
+            }
+            if !retried, !missed.isEmpty {
+                progress(ToolStep(title: "Reconnecting \(missed.joined(separator: ", "))", index: 0).encoded)
+                await MacAssistant.reconnectConnectors(claude: path)
+                macAssistant.forget()
+                return try await doIt(request, retried: true, progress: progress)
+            }
             // It's ChatGPT's to answer: open the conversation, or ask there.
             if trimmed.contains(MacAssistant.handOffMarker) { return handToChatGPT(request) }
             return trimmed.isEmpty ? "Done." : trimmed
