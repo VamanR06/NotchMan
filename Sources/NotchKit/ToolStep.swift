@@ -39,4 +39,8 @@ public struct ToolStep: Equatable, Sendable {
     /// Not a step: the reply so far, as it streams (its text in `title`).
     public static func reply(_ text: String) -> ToolStep { ToolStep(title: text, index: -1) }
     public var isReply: Bool { index == -1 }
+
+    /// Not a step: a connector that didn't connect when the run started (its name, "Trello", in `title`).
+    public static func unavailable(_ connector: String) -> ToolStep { ToolStep(title: connector, index: -2) }
+    public var isUnavailableConnector: Bool { index == -2 }
 }

@@ -27,6 +27,13 @@ extension MacAssistant {
                 partial = String(partial[partial.index(after: newline)...])
                 guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
                 switch object["type"] as? String {
+                case "system" where object["subtype"] as? String == "init":
+                    // Your claude.ai connectors and whether each connected for this run.
+                    let unavailable = Self.unavailableConnectors(object["mcp_servers"])
+                    if !unavailable.isEmpty {
+                        text = ToolStep.unavailable(unavailable.joined(separator: "\n")).encoded
+                        changed = true
+                    }
                 case "stream_event":
                     let event = object["event"] as? [String: Any]
                     if event?["type"] as? String == "message_start" {
@@ -82,6 +89,15 @@ extension MacAssistant {
                     return text.map { "\(key): \(clip($0, 40))" }
                 }
                 return clip(arguments.isEmpty ? name : "\(name)(\(arguments.prefix(3).joined(separator: ", ")))")
+            }
+        }
+
+        /// The claude.ai connectors in an init message's `mcp_servers` that aren't connected ("Trello").
+        static func unavailableConnectors(_ servers: Any?) -> [String] {
+            (servers as? [[String: Any]] ?? []).compactMap { server in
+                guard let name = server["name"] as? String, name.hasPrefix("claude.ai "),
+                      (server["status"] as? String) != "connected" else { return nil }
+                return String(name.dropFirst("claude.ai ".count))
             }
         }
 

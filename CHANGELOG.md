@@ -4,6 +4,14 @@ All notable changes to NotchMan. Versions follow [semantic versioning](https://s
 annotated git tag (`git checkout v0.5.0`). Versions before 1.0.0 were tagged after the fact at the commit that
 finished each milestone; their `Info.plist` still says 0.1.0.
 
+## [1.8.1] — 2026-12-20
+
+### Fixed
+- Talking to Scott for more than 12 seconds without a pause no longer ends your request mid-sentence: the words
+  after the cut were dropped and the request finished there. Long requests now carry on until you stop.
+- Do it reconnects a claude.ai connector (Trello, Notion, …) that didn't connect, then tries once more, instead of
+  answering without it. No more running `/mcp` or `claude mcp list` in a terminal by hand.
+
 ## [1.8.0] — 2026-12-20
 
 ### Changed
