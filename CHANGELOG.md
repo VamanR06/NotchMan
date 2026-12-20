@@ -4,7 +4,7 @@ All notable changes to NotchMan. Versions follow [semantic versioning](https://s
 annotated git tag (`git checkout v0.5.0`). Versions before 1.0.0 were tagged after the fact at the commit that
 finished each milestone; their `Info.plist` still says 0.1.0.
 
-## [Unreleased]
+## [1.8.0] — 2026-12-20
 
 ### Changed
 - **A new look.** The open notch stays pure black where it meets the hardware and picks up a soft glow of the app's
