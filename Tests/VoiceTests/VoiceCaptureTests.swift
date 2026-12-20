@@ -41,6 +41,41 @@ import Testing
         #expect(config.minSpeechDuration <= config.maxSpeechDuration)
     }
 
+    /// Talking past the length limit without a pause: the speech after the cut used to be dropped (the detector
+    /// never says "start" again while you keep talking), so a long request ended mid-sentence.
+    @Test func aLongPhraseIsCutIntoPiecesThatCarryOn() {
+        var cutter = PhraseCutter(maxSamples: 10)
+        let chunk: [Float] = [1, 1, 1, 1]
+        var outputs: [PhraseCutter.Output] = []
+        outputs += cutter.feed([0, 0, 0, 0], starts: false, ends: false)
+        outputs += cutter.feed(chunk, starts: true, ends: false)    // phrase 1: 8 samples (with the one before)
+        outputs += cutter.feed(chunk, starts: false, ends: false)   // 12: over the limit, cut
+        outputs += cutter.feed(chunk, starts: false, ends: false)   // phrase 2 carries on, no new start event
+        outputs += cutter.feed(chunk, starts: false, ends: false)
+        outputs += cutter.feed(chunk, starts: false, ends: true)    // you stop: phrase 2 ends
+        let phrases = outputs.compactMap { output -> (Int, Int, Bool)? in
+            if case .phrase(let id, let samples, let continues) = output { return (id, samples.count, continues) }
+            return nil
+        }
+        #expect(phrases.count == 2)
+        #expect(phrases[0] == (1, 12, true), "cut while talking, and marked as going on")
+        #expect(phrases[1] == (2, 12, false), "nothing said after the cut is lost")
+        #expect(outputs.first == .start(1))
+        #expect(!outputs.contains(.start(2)), "the next piece needs no start of its own")
+    }
+
+    @Test func aPauseEndsAPhraseAndTheNextStartsFresh() {
+        var cutter = PhraseCutter(maxSamples: 100)
+        let chunk: [Float] = [1, 1]
+        var outputs: [PhraseCutter.Output] = []
+        outputs += cutter.feed(chunk, starts: true, ends: false)
+        outputs += cutter.feed(chunk, starts: false, ends: true)
+        outputs += cutter.feed([0, 0], starts: false, ends: false)  // quiet: nothing
+        outputs += cutter.feed(chunk, starts: true, ends: false)
+        #expect(outputs.contains(.phrase(1, [1, 1, 1, 1], continues: false)))
+        #expect(outputs.last == .start(2))
+    }
+
     @Test func convertsToSixteenKilohertzMono() throws {
         let source = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2,
                                                 interleaved: false))

@@ -98,7 +98,7 @@ public final class NotchEngine {
                 }
             }
         }
-        WakeListener.shared.onPhrase = { [weak self] id, samples in self?.wakePhrase(id, samples) }
+        WakeListener.shared.onPhrase = { [weak self] id, samples, continues in self?.wakePhrase(id, samples, continues: continues) }
         WakeListener.shared.onPartial = { [weak self] id, samples in self?.wakePartial(id, samples) }
         WakeListener.shared.onStart = { [weak self] id in self?.wakeStart(id) }
         voice.onFollowUp = { [weak self] in self?.listenForFollowUp() }
@@ -943,13 +943,15 @@ public final class NotchEngine {
         }
     }
 
-    /// A finished phrase: the next part of an open request, or "Scott, …" said in one go.
-    private func wakePhrase(_ id: Int, _ samples: [Float]) {
+    /// A finished phrase: the next part of an open request, or "Scott, …" said in one go. One cut because it ran
+    /// long (`continues`) hands straight on to the next phrase, which is part of the request too: you're still
+    /// talking, so the request mustn't end in the gap.
+    private func wakePhrase(_ id: Int, _ samples: [Float], continues: Bool = false) {
         guard !hold.isDown, !capture.isRecording else { return }
         let partOfRequest = utteranceOpen && utterancePhraseID == id
         if utteranceOpen, !partOfRequest { return }
         if partOfRequest {
-            utterancePhraseID = nil
+            utterancePhraseID = continues ? id + 1 : nil
             piecesPending += 1
         }
         Task { [weak self] in
@@ -975,6 +977,7 @@ public final class NotchEngine {
             self.openUtterance(phrase: nil)
             self.utterance = request
             self.voice.live = request
+            if continues { self.utterancePhraseID = id + 1 }
             self.waitForMore()
         }
     }
