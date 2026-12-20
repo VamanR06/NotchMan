@@ -60,6 +60,7 @@ public final class JobsApp: NotchApp {
         opensOnJobPages = context.defaults.object(forKey: "opensOnJobPages") as? Bool ?? true
         marksAppliedOnSubmit = context.defaults.object(forKey: "marksAppliedOnSubmit") as? Bool ?? true
         draftNotes = context.defaults.dictionary(forKey: "draftNotes") as? [String: String] ?? [:]
+        addedQuestions = context.defaults.dictionary(forKey: "addedQuestions") as? [String: [String]] ?? [:]
         draftEngine = context.defaults.string(forKey: "draftEngine").flatMap(DraftEngine.init) ?? .claude
         draftClaudeModel = context.defaults.string(forKey: "draftClaudeModel") ?? "haiku"
         draftModel = context.defaults.string(forKey: "draftModel") ?? AnswerDrafter.defaultModel
@@ -180,7 +181,11 @@ public final class JobsApp: NotchApp {
             guard autofillReport != oldValue else { return }
             draftTask?.cancel()
             let jobID = pageMatch?.job.id
-            drafts = (autofillReport?.draftable ?? []).map { item in
+            let found = autofillReport?.draftable ?? []
+            // Questions you added for this job before come back on their own.
+            let added = jobID.map { Self.restoredQuestions(addedQuestions[String($0)] ?? [], found: found,
+                                                           addable: autofillReport?.addable ?? []) } ?? []
+            drafts = (found + added).map { item in
                 var item = item
                 if let jobID { item.note = draftNotes[Self.noteKey(jobID: jobID, label: item.label)] ?? "" }
                 return item
@@ -544,7 +549,8 @@ public final class JobsApp: NotchApp {
                 report.workExperience = scripts.experience?.summary
             }
             // Keep what Insert needs to type a draft into each open question later.
-            let wanted = Set(report.draftable.map(\.key))
+            // Also the other text fields, for questions you add yourself.
+            let wanted = Set((report.draftable + report.addable).map(\.key))
             var fields: [String: [String: Any]] = [:]
             for field in scan.fields + again.fields {
                 if let key = field["key"] as? String, wanted.contains(key), fields[key] == nil { fields[key] = field }
@@ -567,7 +573,73 @@ public final class JobsApp: NotchApp {
     @ObservationIgnored private var draftNotes: [String: String] = [:]
 
     static func noteKey(jobID: Int, label: String) -> String { "\(jobID)|\(label)" }
+    /// Questions you added to a job's drafts (the drafts missed them), by job id: their text, kept so the next
+    /// Autofill of that job brings them back.
+    @ObservationIgnored private var addedQuestions: [String: [String]] = [:]
     private(set) var draftError: String?
+
+    // MARK: Questions the drafts missed
+
+    /// The form's other text fields, for adding one the drafts missed.
+    var addableQuestions: [DraftItem] {
+        let shown = Set(drafts.map(\.key))
+        return (autofillReport?.addable ?? []).filter { !shown.contains($0.key) }
+    }
+
+    /// Adds one of the form's other fields as an open question (Insert types into it like the others).
+    func addQuestion(_ key: String) {
+        guard let item = addableQuestions.first(where: { $0.key == key }) else { return }
+        append(item)
+    }
+
+    /// Adds a question you typed (one the scan couldn't see): drafted like the others, with Copy instead of Insert.
+    func addTypedQuestion(_ text: String) {
+        let label = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty, !drafts.contains(where: { $0.label == label }) else { return }
+        // A field on the page with that exact text is better: it can be inserted.
+        if let field = addableQuestions.first(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
+            append(field)
+        } else {
+            append(DraftItem(key: DraftItem.typedPrefix + label, label: label, required: false))
+        }
+    }
+
+    /// Takes a question you added back out.
+    func removeQuestion(_ key: String) {
+        guard let i = drafts.firstIndex(where: { $0.key == key }), drafts[i].added, !draftingKeys.contains(key) else { return }
+        let label = drafts.remove(at: i).label
+        rememberAdded { $0.removeAll { $0 == label } }
+    }
+
+    private func append(_ item: DraftItem) {
+        var item = item
+        item.added = true
+        if let jobID = pageMatch?.job.id { item.note = draftNotes[Self.noteKey(jobID: jobID, label: item.label)] ?? "" }
+        drafts.append(item)
+        rememberAdded { if !$0.contains(item.label) { $0.append(item.label) } }
+    }
+
+    private func rememberAdded(_ change: (inout [String]) -> Void) {
+        guard let jobID = pageMatch?.job.id else { return }
+        var labels = addedQuestions[String(jobID)] ?? []
+        change(&labels)
+        addedQuestions[String(jobID)] = labels.isEmpty ? nil : labels
+        context?.defaults.set(addedQuestions, forKey: "addedQuestions")
+    }
+
+    /// The questions you added for a job before, as drafts for this Autofill: the page's field with that text when
+    /// there is one, else a typed question. Ones the drafts already found aren't repeated.
+    static func restoredQuestions(_ labels: [String], found: [DraftItem], addable: [DraftItem]) -> [DraftItem] {
+        let foundLabels = Set(found.map(\.label))
+        var seen = Set<String>()
+        return labels.compactMap { label in
+            guard !foundLabels.contains(label), seen.insert(label).inserted else { return nil }
+            var item = addable.first { $0.label == label }
+                ?? DraftItem(key: DraftItem.typedPrefix + label, label: label, required: false)
+            item.added = true
+            return item
+        }
+    }
     /// What writes drafts: Claude through your `claude` command (default), or Ollama.
     var draftEngine = DraftEngine.claude {
         didSet { context?.defaults.set(draftEngine.rawValue, forKey: "draftEngine") }
@@ -958,7 +1030,39 @@ public final class JobsApp: NotchApp {
             let project = [template.projectURL ?? "", defaultProjectURL]
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .first { !$0.isEmpty }
-            context?.send(.chatPrompt(text, url: project), to: "chat")
+            // Once you send it, the chat's link comes back (`receive`) and is saved on the job.
+            context?.send(.chatPrompt(text, url: project, linkTo: (id, Self.chatRef(jobID: job.id, name: template.name))), to: "chat")
+        }
+    }
+
+    /// Opens a chat linked to the job in the notch.
+    func openChat(_ chat: JobChat) {
+        context?.send(.chatOpen(chat.url, service: chat.service), to: "chat")
+    }
+
+    /// Which job (and prompt) a chat started from Jobs is for: "<job id>|<prompt name>".
+    static func chatRef(jobID: Int, name: String) -> String { "\(jobID)|\(name)" }
+
+    static func parseChatRef(_ ref: String) -> (jobID: Int, name: String)? {
+        let parts = ref.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let jobID = parts.first.flatMap({ Int($0) }) else { return nil }
+        return (jobID, parts.count > 1 ? String(parts[1]) : "")
+    }
+
+    /// The Chat app's report that a chat started from a job prompt now has a link: save it on the job.
+    public func receive(_ message: NotchMessage) {
+        guard message.name == NotchMessage.chatLinkedName, let url = message.payload["url"],
+              let ref = message.payload["ref"].flatMap(Self.parseChatRef) else { return }
+        Task {
+            do {
+                try await client.linkChat(url: url, title: ref.name, jobID: ref.jobID)
+                let company = board.all.first { $0.id == ref.jobID }?.company
+                context?.showTransient(NotchTransient(id: "jobs", systemImage: "link",
+                                                      text: company.map { "Chat linked · \($0)" } ?? "Chat linked", tint: .green))
+                await refresh()
+            } catch {
+                context?.logger.error("Couldn't link the chat to job \(ref.jobID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

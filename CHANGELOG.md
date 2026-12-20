@@ -7,6 +7,12 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- **Job chats stay with the job (Jobs).** A ChatGPT chat started from a job's ✨ prompt (fit, tailoring) is linked
+  to that job in JobManager once you send it, named after the prompt. The ✨ menu on the job, its right-click menu
+  and the This Page card list the job's chats and open them in the notch. Needs JobManager 0.33.0.
+- **Add a question the drafts missed (Jobs).** "+" beside Draft answers: pick another of the form's text boxes
+  (drafted and inserted like the rest), or type the question in (drafted, then Copy). Questions you add come back on
+  the next Autofill of that job; ✕ on hover takes one out.
 - **Talk to the notch.** Hold ⌥Space, speak, let go, or say "Scott, …" (Listen for "Scott" in Settings → General →
   Voice: an always-on mic with on-device speech detection; only phrases starting with the name are acted on). A tap
   still opens the command bar. The notch opens small with a Listening waveform and your words as you say them;

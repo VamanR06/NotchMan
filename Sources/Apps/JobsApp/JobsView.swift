@@ -60,6 +60,9 @@ struct ThisPageCard: View {
     let app: JobsApp
     let match: PageMatch
     @State private var showDetails = false
+    @State private var typingQuestion = false
+    @State private var typedQuestion = ""
+    @FocusState private var questionFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -70,6 +73,7 @@ struct ThisPageCard: View {
                     Text(error).font(.system(size: 10)).foregroundStyle(.orange).lineLimit(2)
                 }
                 if showDetails { details(report) }
+                if typingQuestion { questionField }
                 if !app.drafts.isEmpty {
                     DraftList(app: app)
                 }
@@ -90,6 +94,17 @@ struct ThisPageCard: View {
             Spacer(minLength: 6)
             document(.resume, linked: match.info.resume != nil, file: match.resumeFile)
             document(.cover_letter, linked: match.info.cover_letter != nil, file: match.coverLetterFile)
+            if let job = app.board.all.first(where: { $0.id == match.job.id }), !job.chats.isEmpty {
+                Menu { ChatItems(app: app, job: job) } label: {
+                    Image(systemName: "bubble.left.and.text.bubble.right")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("This job's chats")
+            }
             DocumentsMenu(app: app, resume: match.info.resume?.id, coverLetter: match.info.cover_letter?.id)
             autofill
             if match.source == .tracked {
@@ -165,6 +180,9 @@ struct ThisPageCard: View {
                         .help("Writes every open question with \(app.draftSettings.modelName), from the job description, the job's resume and your notes. Nothing goes into the page until you Insert.")
                 }
             }
+            if report.problem == nil && !app.isDrafting {
+                addQuestionMenu
+            }
             if report.hasDetails {
                 Button { showDetails.toggle() } label: {
                     Image(systemName: "chevron.down").rotationEffect(.degrees(showDetails ? 180 : 0))
@@ -175,6 +193,55 @@ struct ThisPageCard: View {
             }
         }
         .font(.system(size: 10.5))
+    }
+
+    /// "+": add an open question the drafts missed, from the form's other text fields or typed in.
+    private var addQuestionMenu: some View {
+        Menu {
+            let fields = app.addableQuestions
+            if !fields.isEmpty {
+                Section("From this form") {
+                    ForEach(fields) { field in
+                        Button(field.label.count > 70 ? String(field.label.prefix(70)) + "…" : field.label) { app.addQuestion(field.key) }
+                    }
+                }
+            }
+            Button("Type a Question…") {
+                typingQuestion = true
+                questionFocused = true
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Add an open question the drafts missed")
+    }
+
+    /// Typing a question the scan didn't find; Return adds it.
+    private var questionField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "plus.bubble").font(.system(size: 9)).foregroundStyle(.white.opacity(0.4))
+            TextField("The question, as the form asks it, then Return", text: $typedQuestion)
+                .textFieldStyle(.plain)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.white.opacity(0.85))
+                .focused($questionFocused)
+                .onSubmit {
+                    app.addTypedQuestion(typedQuestion)
+                    typedQuestion = ""
+                    typingQuestion = false
+                }
+                .onExitCommand {
+                    typedQuestion = ""
+                    typingQuestion = false
+                }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.06)))
     }
 
     private func details(_ report: AutofillReport) -> some View {
@@ -224,6 +291,7 @@ private struct DraftRow: View {
     @FocusState private var noteFocused: Bool
 
     private var writing: Bool { app.draftingKeys.contains(draft.key) }
+    private var insertable: Bool { !draft.isTyped }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -243,16 +311,22 @@ private struct DraftRow: View {
                         noteFocused = true
                     }
                     icon("arrow.clockwise", help: "Redraft this one") { app.redraft(draft.key) }
-                    if !draft.text.isEmpty {
+                    if !draft.text.isEmpty && insertable {
                         icon("doc.on.doc", help: "Copy") { app.copyDraft(draft.key) }
+                    }
+                    if draft.added {
+                        icon("xmark", help: "Remove this question") { app.removeQuestion(draft.key) }
                     }
                 }
                 if !draft.text.isEmpty && !draft.inserted && !writing {
-                    Button("Insert") { app.insertDraft(draft.key) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .disabled(app.isDrafting)
+                    // A question you typed has no field on the page to type into: copy it instead.
+                    Button(insertable ? "Insert" : "Copy") {
+                        if insertable { app.insertDraft(draft.key) } else { app.copyDraft(draft.key) }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .disabled(app.isDrafting)
                 }
             }
             if noteOpen || !draft.note.isEmpty {
@@ -799,27 +873,51 @@ private struct FilterBar: View {
     }
 }
 
-/// ✨ menu: open ChatGPT with one of the prompt presets filled in for this job.
+/// ✨ menu: the job's linked chats to open again, and (before you apply) the prompt presets for a new one.
 private struct AskMenu: View {
     let app: JobsApp
     let job: TrackedJob
 
+    /// Prompts are for jobs you haven't applied to; linked chats show at any stage.
+    static func shows(for job: TrackedJob, app: JobsApp) -> Bool {
+        !job.chats.isEmpty || (job.status == .toApply && !app.templates.isEmpty)
+    }
+
     var body: some View {
         Menu {
-            Section("Ask ChatGPT") {
-                ForEach(app.templates) { template in
-                    Button(template.name) { app.ask(template, about: job) }
+            ChatItems(app: app, job: job)
+            if job.status == .toApply && !app.templates.isEmpty {
+                Section("Ask ChatGPT") {
+                    ForEach(app.templates) { template in
+                        Button(template.name) { app.ask(template, about: job) }
+                    }
                 }
             }
         } label: {
-            Image(systemName: "sparkles")
+            Image(systemName: job.chats.isEmpty ? "sparkles" : "bubble.left.and.text.bubble.right")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.75))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Ask ChatGPT about this job")
+        .help(job.chats.isEmpty ? "Ask ChatGPT about this job" : "This job's chats")
+    }
+}
+
+/// "Chats" section: each chat linked to the job, opened in the notch.
+private struct ChatItems: View {
+    let app: JobsApp
+    let job: TrackedJob
+
+    var body: some View {
+        if !job.chats.isEmpty {
+            Section("Chats") {
+                ForEach(job.chats) { chat in
+                    Button(chat.name) { app.openChat(chat) }
+                }
+            }
+        }
     }
 }
 
@@ -850,7 +948,7 @@ private struct JobRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            if job.status == .toApply && !app.templates.isEmpty {
+            if AskMenu.shows(for: job, app: app) {
                 AskMenu(app: app, job: job)
             }
             if let link = actionLink {
@@ -892,6 +990,10 @@ private struct JobRow: View {
                 }
             }
             Divider()
+            if !job.chats.isEmpty {
+                ChatItems(app: app, job: job)
+                Divider()
+            }
             if job.status == .toApply && !app.templates.isEmpty {
                 Section("Job prompts") {
                     ForEach(app.templates) { template in

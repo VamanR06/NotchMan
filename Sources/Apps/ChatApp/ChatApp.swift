@@ -138,6 +138,8 @@ public final class ChatApp: NotchApp {
     private(set) var loading: Set<ChatService> = []
     /// Each service's current page (kept up to date as you navigate).
     private(set) var pageURLs: [ChatService: URL] = [:]
+    /// A prompt from another app whose new chat's link goes back to it once the chat has one.
+    @ObservationIgnored private var pendingLinks: [ChatService: PendingChatLink] = [:]
     /// Brief confirmation shown in the toolbar ("Link copied").
     private(set) var toast: String?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -347,6 +349,14 @@ public final class ChatApp: NotchApp {
             }
             return
         }
+        if message.name == NotchMessage.chatOpenName {
+            guard let service = message.payload["service"].flatMap(ChatService.init(rawValue:)),
+                  let url = message.payload["url"].flatMap(URL.init(string:)),
+                  let conversation = service.conversation(at: url) else { return }
+            open(chatThreads.first { $0.id == "\(service.rawValue):\(conversation.id)" }
+                 ?? ChatThread(service: service, conversationID: conversation.id, url: url.absoluteString, title: ""))
+            return
+        }
         guard message.name == NotchMessage.chatPromptName, let text = message.payload["text"] else { return }
         let target = message.payload["service"].flatMap(ChatService.init(rawValue:)) ?? .chatgpt
         // A reply into the conversation already open there (answering its question): type it in, no new chat.
@@ -359,6 +369,14 @@ public final class ChatApp: NotchApp {
             return
         }
         show(target)
+        // A new chat for another app (a job's fit check): tell it the chat's link once the chat has one.
+        if let app = message.payload["linkApp"], let ref = message.payload["linkRef"] {
+            let current = pageURLs[target].flatMap { target.conversation(at: $0)?.id }
+            let known = Set(chatThreads.filter { $0.service == target }.map(\.conversationID) + [current].compactMap { $0 })
+            pendingLinks[target] = PendingChatLink(app: app, ref: ref, since: Date(), known: known)
+        } else {
+            pendingLinks[target] = nil
+        }
         // Backup in case the site's message box can't be filled: just paste.
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -752,6 +770,15 @@ public final class ChatApp: NotchApp {
     /// The notch's page moved to (or renamed) a conversation: remember it, as just opened when `opened`.
     private func recordChat(_ service: ChatService, url: URL?, title: String, opened: Bool) {
         guard let url, let conversation = service.conversation(at: url) else { return }
+        if opened, let link = pendingLinks[service] {
+            if link.accepts(conversationID: conversation.id) {
+                context?.send(NotchMessage(name: NotchMessage.chatLinkedName,
+                                           payload: ["ref": link.ref, "service": service.rawValue, "url": url.absoluteString]),
+                              to: link.app, reveal: false)
+            }
+            // The first conversation after the prompt settles it: the new chat, or one you opened instead.
+            pendingLinks[service] = nil
+        }
         let thread = ChatThread(service: service, conversationID: conversation.id, url: url.absoluteString,
                                 title: ChatService.chatTitle(fromPageTitle: title), opened: opened ? Date() : nil)
         if opened { conversationOpened(service, id: conversation.id) }

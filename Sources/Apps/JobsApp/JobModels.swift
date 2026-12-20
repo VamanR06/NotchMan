@@ -24,6 +24,18 @@ struct JobRecord: Decodable {
     let created_at: String
     let latest_event: Event?
     let pending_after: Event?
+    /// Chats linked to the job (older JobManager versions don't send these).
+    var chats: [JobChat]?
+}
+
+/// A chat thread linked to a job in JobManager (a ChatGPT chat on its fit, tailoring, …).
+struct JobChat: Decodable, Hashable, Identifiable {
+    let id: Int
+    let url: String
+    let title: String
+
+    var name: String { title.isEmpty ? (url.contains("claude.ai") ? "Claude chat" : "ChatGPT chat") : title }
+    var service: String { url.contains("claude.ai") ? "claude" : "chatgpt" }
 }
 
 // MARK: - App model
@@ -74,6 +86,8 @@ struct TrackedJob: Identifiable, Hashable {
     /// When the interview is/was held, for jobs at the interview stage.
     let interviewAt: Date?
     let interviewLink: URL?
+    /// Chats linked to the job, oldest first.
+    var chats: [JobChat] = []
 
     /// Short badge text, e.g. "OA", "R2", "Pending".
     var badge: String {
@@ -103,6 +117,7 @@ struct TrackedJob: Identifiable, Hashable {
         oaLink = link(event?.oa_link)
         interviewAt = status == .interview ? date(event?.interview_held_at) : nil
         interviewLink = link(event?.interview_link)
+        chats = record.chats ?? []
     }
 }
 
