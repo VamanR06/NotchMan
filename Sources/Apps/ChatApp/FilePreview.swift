@@ -139,9 +139,9 @@ private struct FilePreviewCard: View {
             Divider().overlay(.white.opacity(0.12))
             content
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.1)))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.18)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.1)))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.18)))
         .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
     }
 

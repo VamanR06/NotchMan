@@ -44,7 +44,9 @@ struct NowPlayingView: View {
 
     private func player(_ track: Track) -> some View {
         HStack(spacing: 16) {
-            Artwork(url: track.artworkURL, size: 120, cornerRadius: 12)
+            Artwork(url: track.artworkURL, size: 120, cornerRadius: NotchStyle.cardRadius)
+                // The cover lights the notch around it.
+                .shadow(color: (app.artworkColor ?? .clear).opacity(0.45), radius: 22, y: 6)
                 .askable { "Song: \(track.title)\nArtist: \(track.artist)\nAlbum: \(track.album)" }
             VStack(alignment: .leading, spacing: 4) {
                 Text(track.title)
@@ -150,7 +152,7 @@ struct Artwork: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }
 

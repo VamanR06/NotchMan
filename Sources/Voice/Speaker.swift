@@ -19,7 +19,15 @@ public final class Speaker: NSObject {
     public private(set) var isSpeaking = false
 
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
-    @ObservationIgnored private var reveal: Task<Void, Never>?
+    /// Bumped by every new reply and stop, so late callbacks from an older one are ignored.
+    @ObservationIgnored private var generation = 0
+    /// Sentences queued and not yet played.
+    @ObservationIgnored private var pending = 0
+    @ObservationIgnored private var reveals: [Task<Void, Never>] = []
+    /// When the sentences already scheduled (Kokoro) finish playing.
+    @ObservationIgnored private var revealCursor = Date.distantPast
+    /// Where each queued system-voice sentence starts in `transcript`.
+    @ObservationIgnored private var utteranceStarts: [ObjectIdentifier: (start: Int, turn: Int)] = [:]
 
     public override init() {
         super.init()
@@ -34,33 +42,56 @@ public final class Speaker: NSObject {
         KokoroVoice.isSupported && (UserDefaults.standard.string(forKey: engineKey) ?? "kokoro") == "kokoro"
     }
 
+    /// Says `text`, a sentence at a time: the first sentence starts as soon as it's made, and the rest are made
+    /// while it plays.
     public func speak(_ text: String) {
-        guard !text.isEmpty else { return }
+        begin()
+        for sentence in Self.sentences(text) { enqueue(sentence) }
+    }
+
+    /// Starts a new reply to be read out as it arrives (`enqueue` each sentence).
+    public func begin() {
         stop()
-        transcript = text
+        transcript = ""
         spokenCount = 0
+    }
+
+    /// Adds a sentence to what's being said: it plays after the ones before it.
+    public func enqueue(_ sentence: String) {
+        let sentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sentence.isEmpty else { return }
+        let start = transcript.isEmpty ? 0 : transcript.count + 1
+        transcript += (transcript.isEmpty ? "" : " ") + sentence
+        let end = transcript.count
         isSpeaking = true
-        if Self.usesKokoro {
-            // Kokoro says how long the audio is once it's made; the words light up evenly over that time.
-            let started = KokoroVoice.shared.speak(text) { [weak self] duration in
-                self?.revealEvenly(over: duration, text: text)
+        pending += 1
+        let turn = generation
+        if Self.usesKokoro, KokoroVoice.shared.isReady {
+            // Kokoro says how long each sentence is once it's made; its words light up evenly while it plays.
+            KokoroVoice.shared.enqueue(sentence) { [weak self] duration in
+                self?.reveal(from: start, to: end, over: duration, turn: turn)
             } finished: { [weak self] in
-                self?.finish(text)
+                self?.sentenceDone(turn)
             }
-            if started { return }
-            // Not ready yet: the system voice this time, and get Kokoro ready for the next reply.
-            Task { try? await KokoroVoice.shared.prepare() }
+            return
         }
-        let utterance = AVSpeechUtterance(string: text)
+        // Not ready yet: the system voice this time, and get Kokoro ready for the next reply.
+        if Self.usesKokoro { Task { try? await KokoroVoice.shared.prepare() } }
+        let utterance = AVSpeechUtterance(string: sentence)
         utterance.voice = Self.voice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.05
+        utteranceStarts[ObjectIdentifier(utterance)] = (start, turn)
         synthesizer.speak(utterance)
     }
 
     /// Stops speaking. The words said so far stay (the rest is shown too) until `clear`.
     public func stop() {
-        reveal?.cancel()
-        reveal = nil
+        generation += 1
+        pending = 0
+        reveals.forEach { $0.cancel() }
+        reveals = []
+        revealCursor = .distantPast
+        utteranceStarts = [:]
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         KokoroVoice.shared.stop()
         if isSpeaking {
@@ -76,25 +107,44 @@ public final class Speaker: NSObject {
         spokenCount = 0
     }
 
-    private func revealEvenly(over duration: Double, text: String) {
-        reveal?.cancel()
-        let start = Date()
-        reveal = Task { [weak self] in
+    /// Sentences, trimmed, in order.
+    public static func sentences(_ text: String) -> [String] {
+        var found: [String] = []
+        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { sentence, _, _, _ in
+            if let sentence = sentence?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty {
+                found.append(sentence)
+            }
+        }
+        return found
+    }
+
+    /// Lights up `start..<end` of the transcript evenly over `duration`, once the sentences queued before it have
+    /// played.
+    private func reveal(from start: Int, to end: Int, over duration: Double, turn: Int) {
+        guard turn == generation else { return }
+        let begins = max(Date(), revealCursor)
+        revealCursor = begins.addingTimeInterval(duration)
+        reveals.append(Task { [weak self] in
+            let wait = begins.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             while !Task.isCancelled {
-                guard let self, self.transcript == text else { return }
-                let fraction = min(1, Date().timeIntervalSince(start) / max(duration, 0.1))
-                self.spokenCount = Int(Double(text.count) * fraction)
+                guard let self, turn == self.generation else { return }
+                let fraction = min(1, Date().timeIntervalSince(begins) / max(duration, 0.1))
+                self.spokenCount = max(self.spokenCount, start + Int(Double(end - start) * fraction))
                 if fraction >= 1 { return }
                 try? await Task.sleep(for: .milliseconds(40))
             }
-        }
+        })
     }
 
-    private func finish(_ text: String) {
-        guard transcript == text else { return }
-        reveal?.cancel()
-        reveal = nil
-        spokenCount = text.count
+    /// A sentence finished playing: when it was the last one queued, it's done talking.
+    private func sentenceDone(_ turn: Int) {
+        guard turn == generation else { return }
+        pending = max(0, pending - 1)
+        guard pending == 0 else { return }
+        reveals.forEach { $0.cancel() }
+        reveals = []
+        spokenCount = transcript.count
         isSpeaking = false
     }
 
@@ -127,17 +177,21 @@ public final class Speaker: NSObject {
 extension Speaker: AVSpeechSynthesizerDelegate {
     public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange,
                                               utterance: AVSpeechUtterance) {
-        let text = utterance.speechString
-        let end = range.location + range.length
+        let id = ObjectIdentifier(utterance)
+        let said = (utterance.speechString as NSString).substring(to: min(range.location + range.length,
+                                                                           (utterance.speechString as NSString).length)).count
         Task { @MainActor in
-            guard self.transcript == text else { return }
-            self.spokenCount = (text as NSString).substring(to: min(end, (text as NSString).length)).count
+            guard let (start, turn) = self.utteranceStarts[id], turn == self.generation else { return }
+            self.spokenCount = max(self.spokenCount, start + said)
         }
     }
 
     public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        let text = utterance.speechString
-        Task { @MainActor in self.finish(text) }
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in
+            guard let (_, turn) = self.utteranceStarts.removeValue(forKey: id) else { return }
+            self.sentenceDone(turn)
+        }
     }
 }
 

@@ -35,6 +35,7 @@ public final class NotchListSelection {
 public extension View {
     /// Highlights the keyboard-selected row.
     func notchSelected(_ selected: Bool) -> some View {
-        background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(selected ? 0.12 : 0)))
+        background(RoundedRectangle(cornerRadius: NotchStyle.rowRadius, style: .continuous)
+            .fill(selected ? NotchStyle.fillSelected : .clear))
     }
 }

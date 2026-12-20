@@ -173,7 +173,7 @@ struct ShellScreen: View {
                 .foregroundStyle(selected ? .white : .white.opacity(0.65))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(selected ? 0.2 : 0)))
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(selected ? 0.2 : 0)))
                 .contentShape(Rectangle())
                 .onTapGesture {
                     shells.selected = tab.id
@@ -207,7 +207,7 @@ struct ShellScreen: View {
             .help("New terminal here (⌘T) — or pick a folder from the menu")
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.08)))
     }
 
     private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -229,8 +229,8 @@ struct ShellScreen: View {
             CloneBanner(app: app, session: session)
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.black))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.12)))
     }
 }
 

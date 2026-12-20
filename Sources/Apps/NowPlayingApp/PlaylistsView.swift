@@ -141,7 +141,7 @@ private struct PlaylistRow: View {
                 Spacer(minLength: 0)
             }
             .padding(4)
-            .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(selected ? 0.15 : hovering ? 0.07 : 0)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(selected ? 0.15 : hovering ? 0.07 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -179,7 +179,7 @@ private struct SongRow: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(hovering ? 0.07 : 0)))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(hovering ? 0.07 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -333,8 +333,10 @@ final class AgentTerminal: Identifiable {
         for line in lines[(start + 1)..<end] {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             // Below the reply: Claude's status line, a step's result, or your next prompt echoed.
+            // A rule ends it only when it spans the terminal like Claude's own frames do: a stacked table's row
+            // separator (at most 40 wide) is part of the reply.
             if isStatusLine(trimmed) || trimmed.hasPrefix("⎿") || trimmed.hasPrefix("❯") || trimmed.hasPrefix("> ")
-                || ClaudePrompt.isRule(trimmed) { break }
+                || (ClaudePrompt.isRule(trimmed) && trimmed.count > 40) { break }
             body.append(line.hasPrefix("  ") ? String(line.dropFirst(2)) : line)
         }
         let text = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -906,12 +908,12 @@ struct AgentTerminalScreen: View {
                     .controlSize(.small)
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.85)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.85)))
             }
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.black))
-        .overlay(RoundedRectangle(cornerRadius: 10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .stroke(.white.opacity(session === terminal.selectedSession && terminal.split ? 0.3 : 0.12)))
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded {
@@ -991,7 +993,7 @@ private struct TerminalTabs: View {
             .help("New shell in \(terminal.agent.project)")
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.08)))
     }
 
     /// The native view of the session.
@@ -1005,7 +1007,7 @@ private struct TerminalTabs: View {
         .foregroundStyle(selected ? .white : .white.opacity(0.65))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(selected ? 0.2 : 0)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(selected ? 0.2 : 0)))
         .contentShape(Rectangle())
         .onTapGesture {
             terminal.split = false
@@ -1033,7 +1035,7 @@ private struct TerminalTabs: View {
         .foregroundStyle(selected ? .white : .white.opacity(running ? 0.65 : 0.35))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(selected ? 0.2 : 0)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(selected ? 0.2 : 0)))
         .contentShape(Rectangle())
         .onTapGesture {
             terminal.selected = id

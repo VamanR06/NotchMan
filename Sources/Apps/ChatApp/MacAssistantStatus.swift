@@ -1,4 +1,5 @@
 import Foundation
+import NotchKit
 
 extension MacAssistant {
     /// Reads Do it's `stream-json` output as one status line at a time: what it's doing right now ("Running
@@ -6,8 +7,13 @@ extension MacAssistant {
     struct StatusReader: AnswerStream {
         static let starting = "Thinking"
 
-        /// The current status line (the "text so far" the caller shows).
+        /// The current step, as `ToolStep.encoded` (the "text so far" the caller gets): what it's doing in words,
+        /// the call behind it, and a count so each call is a new step.
         private(set) var text = StatusReader.starting
+        private var steps = 0
+        /// The text of the message being written now (with `--include-partial-messages`). A new message (after a
+        /// tool call) starts it again, so by the end it's the answer, not the commentary before the steps.
+        private var replySoFar = ""
         private(set) var result: String?
         /// The assistant's own words, in case it ends without a result line.
         private var said = ""
@@ -21,15 +27,26 @@ extension MacAssistant {
                 partial = String(partial[partial.index(after: newline)...])
                 guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
                 switch object["type"] as? String {
+                case "stream_event":
+                    let event = object["event"] as? [String: Any]
+                    if event?["type"] as? String == "message_start" {
+                        replySoFar = ""
+                    }
+                    if let delta = event?["delta"] as? [String: Any], delta["type"] as? String == "text_delta",
+                       let piece = delta["text"] as? String, !piece.isEmpty {
+                        replySoFar += piece
+                        text = ToolStep.reply(replySoFar).encoded
+                        changed = true
+                    }
                 case "assistant":
                     let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
                     for block in content {
                         if block["type"] as? String == "tool_use", let name = block["name"] as? String {
-                            let status = Self.describe(tool: name, input: block["input"] as? [String: Any] ?? [:])
-                            if status != text {
-                                text = status
-                                changed = true
-                            }
+                            let input = block["input"] as? [String: Any] ?? [:]
+                            steps += 1
+                            text = ToolStep(title: Self.describe(tool: name, input: input),
+                                            detail: Self.detail(tool: name, input: input), index: steps).encoded
+                            changed = true
                         } else if block["type"] as? String == "text", let words = block["text"] as? String {
                             said = words
                         }
@@ -43,6 +60,29 @@ extension MacAssistant {
                 }
             }
             return changed
+        }
+
+        /// The call behind a step, short: the command, the URL, the search, or a connector call and its arguments.
+        static func detail(tool: String, input: [String: Any]) -> String? {
+            func clip(_ text: String, _ limit: Int = 160) -> String {
+                let line = text.replacingOccurrences(of: "\n", with: " ⏎ ")
+                return line.count > limit ? String(line.prefix(limit - 1)) + "…" : line
+            }
+            switch tool {
+            case "Bash": return (input["command"] as? String).map { clip($0) }
+            case "WebFetch": return input["url"] as? String
+            case "WebSearch": return (input["query"] as? String).map { "“\($0)”" }
+            case "Read", "Write", "Edit": return (input["file_path"] as? String).map { ($0 as NSString).abbreviatingWithTildeInPath }
+            case "Glob", "Grep": return (input["pattern"] as? String).map { clip($0) }
+            default:
+                let name = tool.hasPrefix("mcp__") ? (tool.components(separatedBy: "__").last ?? tool) : tool
+                let arguments = input.keys.sorted().compactMap { key -> String? in
+                    guard let value = input[key] else { return nil }
+                    let text = (value as? String) ?? (value as? NSNumber)?.stringValue
+                    return text.map { "\(key): \(clip($0, 40))" }
+                }
+                return clip(arguments.isEmpty ? name : "\(name)(\(arguments.prefix(3).joined(separator: ", ")))")
+            }
         }
 
         /// "Opening Spotify", "Running AppleScript in Music", "Reading Trello", "Searching the web".

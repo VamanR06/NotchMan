@@ -7,7 +7,11 @@ final class NotchViewModel {
 
     private(set) var state: State = .collapsed
     var selectedAppID: String {
-        didSet { if selectedAppID != oldValue { onSharedChange?(self) } }
+        didSet {
+            guard selectedAppID != oldValue else { return }
+            noteUsed(selectedAppID)
+            onSharedChange?(self)
+        }
     }
     /// The app shown or the pin changed: the engine copies it to the notches on other displays, so every notch
     /// shows the same thing.
@@ -15,6 +19,9 @@ final class NotchViewModel {
     /// It just opened: the engine closes the others.
     @ObservationIgnored var onExpand: ((NotchViewModel) -> Void)?
     private(set) var pulsing = false
+    /// The pointer is resting on the closed notch (it's about to open): the notch swells slightly, so you can
+    /// see it noticed you.
+    private(set) var isHovering = false
     var geometry: NotchGeometry
 
     /// The dock's apps; changes when a generated app is added or removed.
@@ -178,44 +185,87 @@ final class NotchViewModel {
         max(0, (expandedSize.width - geometry.notchSize.width) / 2 - expandedSideInset)
     }
 
-    /// The apps in the dock row beside the notch, and whether the rest wait behind the All Apps button.
-    var dockApps: (shown: [any NotchApp], overflow: Bool) {
-        let fitting = Int((expandedWingWidth + dockSpacing) / (dockItemWidth + dockSpacing))
-        let selected = apps.firstIndex { $0.id == selectedAppID }
-        let slots = Self.dockSlots(count: apps.count, selected: selected, fitting: fitting)
-        return (slots.indices.map { apps[$0] }, slots.overflow)
+    /// How many recently used apps the dock shows between the first app (Today) and All Apps. The same for every
+    /// app, however wide its notch.
+    static let dockRecentCount = 3
+    static let recentAppsKey = "dockRecentApps"
+
+    /// App ids by when you last used them, newest first (like ⌘Tab). Kept across launches.
+    private(set) var recentAppIDs: [String] = UserDefaults.standard.stringArray(forKey: NotchViewModel.recentAppsKey) ?? []
+    /// The recents the dock shows while open: fixed when the notch opens, so icons don't move under the pointer.
+    private var frozenRecents: [String]?
+
+    private func noteUsed(_ appID: String) {
+        recentAppIDs.removeAll { $0 == appID }
+        recentAppIDs.insert(appID, at: 0)
+        if recentAppIDs.count > 20 { recentAppIDs.removeLast(recentAppIDs.count - 20) }
+        UserDefaults.standard.set(recentAppIDs, forKey: Self.recentAppsKey)
     }
 
-    /// Which apps get the `fitting` slots beside the notch. When they don't all fit, the last slot is the All
-    /// Apps button, the first ones keep their places, and the selected app takes the slot before the button so
-    /// it's always in view.
-    static func dockSlots(count: Int, selected: Int?, fitting: Int) -> (indices: [Int], overflow: Bool) {
-        guard count > fitting else { return (Array(0..<count), false) }
-        var indices = Array(0..<max(0, fitting - 1))
-        if let selected, !indices.contains(selected), !indices.isEmpty {
-            indices[indices.count - 1] = selected
+    /// The apps in the dock row beside the notch, and whether the rest wait behind the All Apps button.
+    var dockApps: (shown: [any NotchApp], overflow: Bool) {
+        let ids = Self.dockSlots(apps: apps.map(\.id), recents: frozenRecents ?? recentAppIDs,
+                                 selected: selectedAppID, count: Self.dockRecentCount)
+        let byID = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return (ids.shown.compactMap { byID[$0] }, ids.overflow)
+    }
+
+    /// The dock: the first app always, then the `count` most recently used others (then the rest in dock order,
+    /// if few have been used), then All Apps. The selected app is always in view: if it isn't among them, it
+    /// takes the last recent slot. When everything fits in those slots plus All Apps' place, all show in order.
+    static func dockSlots(apps: [String], recents: [String], selected: String?,
+                          count: Int) -> (shown: [String], overflow: Bool) {
+        guard apps.count > count + 2 else { return (apps, false) }
+        guard let first = apps.first else { return ([], false) }
+        let others = Array(apps.dropFirst())
+        let used = recents.filter { $0 != first && others.contains($0) }
+        let ordered = used + others.filter { !used.contains($0) }
+        var middle = Array(ordered.prefix(count))
+        if let selected, selected != first, !middle.contains(selected), others.contains(selected) {
+            middle[middle.count - 1] = selected
         }
-        return (indices, true)
+        return ([first] + middle, true)
     }
 
     func toggleLauncher() {
-        withAnimation(.easeOut(duration: 0.15)) { isLauncherOpen.toggle() }
+        withAnimation(.easeOut(duration: 0.15)) {
+            // All Apps covers the app's place, which the voice panel takes while it's up: tuck the answer away.
+            if !isLauncherOpen, isVoiceShown { isVoiceShown = false }
+            isLauncherOpen.toggle()
+        }
     }
 
     var topCornerRadius: CGFloat { state == .expanded ? 14 : 6 }
-    var bottomCornerRadius: CGFloat { state == .expanded ? 26 : 10 }
+    var bottomCornerRadius: CGFloat { state == .expanded ? NotchStyle.shellRadius : isHovering ? 12 : 10 }
+
+    /// How the shape animates its next change of size: springy opening, calm closing, quick between apps.
+    private(set) var shapeAnimation: Animation = NotchStyle.open
+    /// False from switching apps until the shape has (nearly) reached the new app's size; the app's content is hidden
+    /// meanwhile, then fades in.
+    private(set) var appContentRevealed = true
+    @ObservationIgnored private var revealTask: Task<Void, Never>?
+    static let switchSpring = Animation.spring(response: 0.22, dampingFraction: 1)
+    /// About how long `switchSpring` takes to get (nearly) there.
+    static let switchGrowDelay = 0.34
+    /// About how long `NotchStyle.open` takes to get most of the way open.
+    static let openContentDelay = 0.24
+
+    /// How much the closed notch swells under the pointer.
+    static let hoverSwell = CGSize(width: 14, height: 3)
 
     /// Size of the black notch shape (including the flared top corners).
     var shapeSize: CGSize {
         let notch = geometry.notchSize
         switch state {
         case .collapsed:
+            let swell = isHovering ? Self.hoverSwell : .zero
             if transient != nil {
-                return CGSize(width: notch.width + 2 * topCornerRadius + 2 * transientSideWidth, height: notch.height)
+                return CGSize(width: notch.width + 2 * topCornerRadius + 2 * transientSideWidth + swell.width,
+                              height: notch.height + swell.height)
             }
             let layout = collapsedLayout
-            return CGSize(width: notch.width + 2 * topCornerRadius + layout.leftWidth + layout.rightWidth,
-                          height: notch.height)
+            return CGSize(width: notch.width + 2 * topCornerRadius + layout.leftWidth + layout.rightWidth + swell.width,
+                          height: notch.height + swell.height)
         case .expanded:
             return expandedSize
         }
@@ -223,10 +273,10 @@ final class NotchViewModel {
 
     /// Size of the shape when expanded with the selected app.
     /// The open notch while you talk to it: just big enough for what you said and the reply.
-    static let voiceSize = CGSize(width: 560, height: 132)
+    static let voiceSize = CGSize(width: 640, height: 132)
     /// Taller for a longer reply (set by the engine; at most `maxVoiceHeight`).
     var voiceContentHeight: CGFloat = NotchViewModel.voiceSize.height
-    static let maxVoiceHeight: CGFloat = 360
+    static let maxVoiceHeight: CGFloat = 420
 
     var expandedSize: CGSize {
         if isVoiceShown {
@@ -303,6 +353,7 @@ final class NotchViewModel {
             // Slightly generous hover target so the notch is easy to hit.
             if contains(point, slack: 4) {
                 guard pendingExpand == nil else { return }
+                setHovering(true)
                 apps.forEach { $0.notchWillOpen() }
                 startChoosingOpening()
                 pendingExpand = Task { [weak self] in
@@ -314,6 +365,7 @@ final class NotchViewModel {
                     self?.offerOpening()
                 }
             } else {
+                setHovering(false)
                 pendingExpand?.cancel()
                 pendingExpand = nil
                 openingChoice?.cancel()
@@ -331,7 +383,7 @@ final class NotchViewModel {
                 // Still inside where the notch was before switching apps.
                 pendingCollapse?.cancel()
                 pendingCollapse = nil
-            } else if !attentionExpansion, !isPinned, !isMenuOpen, !isHeld, pendingCollapse == nil {
+            } else if !attentionExpansion, !isPinned, !isMenuOpen, !isHeld, !voiceStaysOpen, pendingCollapse == nil {
                 selectionGraceRect = nil
                 scheduleCollapse(after: .milliseconds(250))
             }
@@ -344,9 +396,29 @@ final class NotchViewModel {
     var holdsClicks: Bool { state == .expanded && keyboardHeld && !isPinned }
 
     func clickedOutside(at point: CGPoint) {
-        guard state == .expanded, isHeld, !isPinned, !contains(point, slack: 4) else { return }
+        guard state == .expanded, !isPinned, !contains(point, slack: 4) else { return }
+        // A spoken answer: a click while it's talking (or listening for more) only quiets it; the next one closes the
+        // notch (the answer waits behind the voice chip).
+        if voiceStaysOpen {
+            if voiceIsTalking() {
+                keyboardHeld = false
+                onVoiceClickedOutside()
+            } else {
+                collapse()
+            }
+            return
+        }
+        guard isHeld else { return }
         collapse()
     }
+
+    /// The voice panel shows an answer (or a task still working): it stays open until you close it, wherever you
+    /// click or move the mouse.
+    var voiceStaysOpen: Bool { state == .expanded && isVoiceShown && voiceHasResult() }
+    @ObservationIgnored var voiceHasResult: () -> Bool = { false }
+    /// Reading the answer out, or listening for a follow-up.
+    @ObservationIgnored var voiceIsTalking: () -> Bool = { false }
+    @ObservationIgnored var onVoiceClickedOutside: () -> Void = {}
 
     /// Shows the app that claims this opening, now and once a moment later (its check may still be running),
     /// unless the user has picked an app themselves by then.
@@ -423,7 +495,14 @@ final class NotchViewModel {
         pendingCollapse?.cancel()
         pendingCollapse = nil
         let opening = state == .collapsed
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { state = .expanded }
+        if opening {
+            frozenRecents = recentAppIDs
+            shapeAnimation = NotchStyle.open
+        }
+        withAnimation(NotchStyle.open) {
+            isHovering = false
+            state = .expanded
+        }
         if opening { onExpand?(self) }
     }
 
@@ -436,7 +515,15 @@ final class NotchViewModel {
         self.isPinned = isPinned
     }
 
+    private func setHovering(_ hovering: Bool) {
+        guard hovering != isHovering, state == .collapsed else { return }
+        withAnimation(NotchStyle.snappy) { isHovering = hovering }
+    }
+
     func collapse() {
+        shapeAnimation = NotchStyle.close
+        revealTask?.cancel()
+        appContentRevealed = true
         if state == .expanded { onClosed?() }
         attentionExpansion = false
         // Holds last for one opening: the next time, moving away closes the notch again until re-held.
@@ -454,7 +541,11 @@ final class NotchViewModel {
         openedAt = nil
         let hadKeyboard = tookKeyboard
         tookKeyboard = false
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { state = .collapsed }
+        withAnimation(NotchStyle.close) {
+            isHovering = false
+            state = .collapsed
+        }
+        frozenRecents = nil
         if hadKeyboard { onCollapse?() }
     }
 
@@ -471,6 +562,8 @@ final class NotchViewModel {
     /// A switch you made (dock, ⌘-number, a command): apps hear about it, so one that claims openings can yield.
     func userSelect(_ appID: String) {
         apps.forEach { $0.userSwitched(to: appID) }
+        // Off to an app: the voice answer waits behind its chip in the top row.
+        if isVoiceShown { withAnimation(NotchStyle.snappy) { isVoiceShown = false } }
         select(appID)
     }
 
@@ -478,8 +571,23 @@ final class NotchViewModel {
         if state == .expanded, appID != selectedAppID {
             // Remember the larger of the old shape and any earlier grace area, so quick switches chain.
             selectionGraceRect = selectionGraceRect.map { $0.union(hitRect) } ?? hitRect
+            let before = expandedSize
+            let after = apps.first { $0.id == appID }.map {
+                CGSize(width: $0.expandedWidth, height: geometry.notchSize.height + $0.expandedHeight + expandedBottomPadding)
+            } ?? before
+            // The shape resizes quickly between apps; a bigger app waits for it, since its lists and fields (native
+            // views) can't be clipped to a shape that's still growing.
+            shapeAnimation = Self.switchSpring
+            let grows = after.height > before.height + 1 || after.width > before.width + 1
+            appContentRevealed = false
+            revealTask?.cancel()
+            revealTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(grows ? Self.switchGrowDelay : 0.03))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.16)) { self?.appContentRevealed = true }
+            }
         }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+        withAnimation(NotchStyle.snappy) {
             selectedAppID = appID
             isLauncherOpen = false
             isCommandBarShown = false

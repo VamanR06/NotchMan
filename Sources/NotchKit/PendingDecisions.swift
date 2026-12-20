@@ -62,6 +62,19 @@ public final class NotchSpeech {
     public var onChatFollowUp: ((String) -> Void)?
     public init() {}
 
+    /// Starts reading out a reply that's still arriving; `add` each sentence as it's complete. Nil when off.
+    public var begin: (() -> Void)?
+    public var add: ((String) -> Void)?
+
+    public func beginReply() { begin?() }
+
+    /// One finished sentence of a reply being read out as it arrives (Markdown and code left out).
+    public func say(sentence: String) {
+        let spoken = SpokenText.summary(sentence, sentences: 1)
+        guard !spoken.isEmpty else { return }
+        add?(spoken)
+    }
+
     /// Speaks the first sentences of `reply`, if spoken replies are on.
     public func say(reply: String) {
         let summary = SpokenText.summary(reply)

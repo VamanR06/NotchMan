@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import NotchKit
 
 /// Markdown as Claude writes it, split into blocks: headings, paragraphs (wrapped lines joined), lists (nested,
 /// numbered, checkboxes), code, quotes, tables and rules. Inline styling is left to `MarkdownView.inline`.
@@ -228,7 +229,7 @@ struct MarkdownView: View {
                 .font(.system(size: size))
                 .foregroundStyle(.white.opacity(0.65))
                 .padding(.leading, 10)
-                .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1).fill(.white.opacity(0.25)).frame(width: 2) }
+                .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1, style: .continuous).fill(.white.opacity(0.25)).frame(width: 2) }
         case .table(let header, let alignments, let rows):
             MarkdownTable(header: header, alignments: alignments, rows: rows, size: size)
         case .rule:
@@ -308,8 +309,8 @@ private struct CodeBlock: View {
                     .padding(.horizontal, 10).padding(.bottom, 8)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.06)))
+        .notchCard(radius: 12)
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.06)))
         .onHover { hovering = $0 }
         .commandMenu(command)
         .simultaneousGesture(TapGesture().modifiers(.command).onEnded {
@@ -350,8 +351,8 @@ private struct MarkdownTable: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
             // The box fits the table; a wide table scrolls sideways inside the space.
-            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.035)))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.035)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.07)))
         }
     }
 

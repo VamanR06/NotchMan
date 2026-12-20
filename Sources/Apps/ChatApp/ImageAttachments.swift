@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import NotchKit
 import UniformTypeIdentifiers
 
 /// Images for a message to Claude: pasted or dropped, saved as PNG files, and sent as their paths (Claude Code reads
@@ -75,8 +76,8 @@ struct AttachmentStrip: View {
                     Image(nsImage: NSImage(contentsOf: url) ?? NSImage())
                         .resizable().aspectRatio(contentMode: .fill)
                         .frame(width: 40, height: 40)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.15)))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(.white.opacity(0.15)))
                     Button { remove(url) } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 11))
                             .foregroundStyle(.white, .black.opacity(0.7))
