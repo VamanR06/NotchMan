@@ -13,6 +13,8 @@ final class MacAssistant {
     private var lastUsed: Date?
     /// Requests it asked about that are waiting in the bar.
     var waitingIDs: Set<String> = []
+    /// You asked for a Claude Code session in this conversation (see `AssistantSession.asked`).
+    var wantsSession = false
 
     static let gatePath = "/assistant-gate"
     /// What Do it replies when a request is ChatGPT's (see the prompt).
@@ -45,9 +47,10 @@ final class MacAssistant {
     // MARK: Arguments
 
     static func arguments(request: String, frontmostApp: String?, session: (id: String, resumes: Bool), model: String,
-                          token: String, port: UInt16 = HookServer.port, screen: String = "") -> [String] {
+                          token: String, port: UInt16 = HookServer.port, screen: String = "",
+                          projects: String = NSHomeDirectory()) -> [String] {
         var arguments = ["-p", prompt.render(["app": frontmostApp.map { "The user is in \($0)." } ?? "", "request": request,
-                                              "screen": screen]),
+                                              "screen": screen, "projects": projects]),
                          "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                          "--model", model, "--max-turns", "12",
                          // Only the built-in tools it uses, and none of your skills or slash commands (they slow its
@@ -151,7 +154,8 @@ final class MacAssistant {
         placeholders: [.init("request", "what you asked"),
                        .init("app", "\"The user is in Safari.\" (empty when unknown)", required: false),
                        .init("screen", "how to see the user's screen (a screenshot already taken, or the command)",
-                             required: false)],
+                             required: false),
+                       .init("projects", "the folder you keep your projects in", required: false)],
         defaultText: """
             You're NotchMan's assistant, acting on the user's Mac for a request typed or spoken into the notch. Do it \
             with the Bash tool: prefer `open` (apps, files, URLs), `osascript` (AppleScript for apps and System \
@@ -161,6 +165,12 @@ final class MacAssistant {
             or ChatGPT's memory of them), don't search for it: reply with exactly HANDOFF_CHATGPT and nothing else. \
             Commands and changes may need the user's approval; if one is \
             denied, don't retry it another way. You can't edit files. If it's a question, just answer it.
+            The user's code lives on this Mac, in {projects}. Clone repos there with `gh repo clone owner/name \
+            {projects}/name` (`gh repo list` finds theirs; a spoken name may be spelled as one word); if it's already \
+            there, use that copy. "Claude Code" is often misheard as "cloud code": a session means Claude Code on \
+            this Mac, never claude.ai/code in the browser, unless they say web or browser. To start one, don't run \
+            `claude` yourself: get the folder ready, then end your reply with this on a line of its own, and \
+            NotchMan starts it: START_SESSION {"folder":"/full/path","task":"what they want done there, or empty"}
             Your reply is read out loud, the way a person would say it. Fit the length to the request: for a fact or \
             something you did, one short sentence ("The Spurs beat the Lakers 112 to 104 on Tuesday." "Moved Deploy \
             to Doing."). To explain something or help solve a problem, give a complete answer in plain spoken \
@@ -180,7 +190,18 @@ extension MacAssistant {
     /// while they're still connecting (or before it has even fetched the list), so a request often ran without
     /// them, at random. Measured: without this, Trello was "pending" with no tools; with it, connected with all 15,
     /// every time, for about 0.9 s more at startup.
-    static let environment = ["MCP_CONNECTION_NONBLOCKING": "false"]
+    static let environment = ["MCP_CONNECTION_NONBLOCKING": "false", "PATH": searchPath()]
+
+    /// An app opened from the Finder or at login only gets the system's PATH, so `gh` and anything else from Homebrew
+    /// came back "command not found". The usual install folders, added after what's already there.
+    static func searchPath(_ current: String? = ProcessInfo.processInfo.environment["PATH"],
+                           home: String = NSHomeDirectory()) -> String {
+        var folders = (current ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
+        for folder in ["/opt/homebrew/bin", "/usr/local/bin", home + "/.local/bin"] where !folders.contains(folder) {
+            folders.append(folder)
+        }
+        return folders.joined(separator: ":")
+    }
 
     /// Claude Code's MCP health check (`claude mcp list`): connecting to each server refreshes your claude.ai
     /// connectors, so the next run has them. Gives up after a minute.
@@ -210,6 +231,8 @@ extension ChatApp {
         guard let path = await agentMonitor.claudePath() else { throw Shell.ShellError.failed("Claude Code (claude) wasn't found.") }
         let front = IntentContext.current().frontmostApp
         let session = macAssistant.session()
+        if !session.resumes { macAssistant.wantsSession = false }
+        if AssistantSession.asked(in: request) { macAssistant.wantsSession = true }
         let screen: String
         if ScreenLook.mentionsScreen(request), let shot = await ScreenLook.capture() {
             progress("Looking at your screen")
@@ -224,7 +247,8 @@ extension ChatApp {
                 + "then Read \(file). Don't ask the user to read or paste what's on their screen."
         }
         let arguments = MacAssistant.arguments(request: request, frontmostApp: front, session: session,
-                                               model: MacAssistant.model, token: HookServer.shared.token, screen: screen)
+                                               model: MacAssistant.model, token: HookServer.shared.token, screen: screen,
+                                               projects: AssistantSession.projectsFolder(agentMonitor.recentFolders))
         defer {
             clearAssistantWaits()
             ScreenLook.clean()
@@ -242,7 +266,9 @@ extension ChatApp {
                     unavailable.update { $0 += step.title.components(separatedBy: "\n") }
                     return
                 }
-                Task { @MainActor in progress(status) }
+                // The line that asks for a session isn't part of what it says.
+                let shown = step.isReply ? ToolStep.reply(AssistantSession.visible(step.title)).encoded : status
+                Task { @MainActor in progress(shown) }
             }
             let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
             // A connector it needed (Trello, …) didn't connect this time. Claude Code's health check reconnects them
@@ -258,7 +284,12 @@ extension ChatApp {
             }
             // It's ChatGPT's to answer: open the conversation, or ask there.
             if trimmed.contains(MacAssistant.handOffMarker) { return handToChatGPT(request) }
-            return trimmed.isEmpty ? "Done." : trimmed
+            let said = AssistantSession.visible(trimmed)
+            if macAssistant.wantsSession, let session = AssistantSession.requested(in: trimmed) {
+                macAssistant.wantsSession = false
+                return await startSession(session, reply: said)
+            }
+            return said.isEmpty ? "Done." : said
         } catch {
             // A conversation that failed to resume (expired, deleted) starts fresh next time.
             if session.resumes { macAssistant.forget() }

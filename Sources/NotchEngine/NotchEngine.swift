@@ -323,6 +323,7 @@ public final class NotchEngine {
         model.onClosed = { [weak self] in self?.voiceNotchClosed() }
         // A spoken answer stays on screen; a click elsewhere only stops it talking.
         model.voiceHasResult = { [weak self] in self?.voice.hasResult ?? false }
+        model.opensOnVoice = { [weak self] in self?.voice.showsOnReopen ?? false }
         model.onVoiceClickedOutside = { [weak self] in self?.quietVoice() }
         model.voiceIsTalking = { [weak self] in
             guard let self else { return false }
@@ -802,7 +803,7 @@ public final class NotchEngine {
     /// Opening the notch while a spoken request works out of sight (or finished there, unseen) shows its panel:
     /// what it's doing, or what it found.
     private func reopenVoiceIfNeeded(on model: NotchViewModel) {
-        guard voice.showsOnReopen, !model.isVoiceShown else { return }
+        guard voice.showsOnReopen else { return }
         voiceModel = model
         model.hideTransient()
         voice.cameBack()
@@ -1126,7 +1127,7 @@ public final class NotchEngine {
         let offered = commands(for: "")
         var names = offered.items.map(\.title)
         names += offered.items.compactMap { $0.subtitle?.components(separatedBy: " · ").first }
-        names += ["ChatGPT", "NotchMan", "Claude"] + VoiceRouting.chatGPTTopics + InstalledApps.shared.apps.map(\.name)
+        names += ["ChatGPT", "NotchMan", "Claude", "Claude Code"] + VoiceRouting.chatGPTTopics + InstalledApps.shared.apps.map(\.name)
         return Array(Set(names.filter { !$0.contains(" ") || $0.count <= 24 }))
     }
 
