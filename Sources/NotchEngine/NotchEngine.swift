@@ -927,9 +927,12 @@ public final class NotchEngine {
     private var wakePhraseID: Int?
     /// Phrases known not to be for us (their first second didn't start with the wake word).
     private var ignoredPhraseID: Int?
+    /// The phrase you closed the panel on while still talking: it doesn't open it again.
+    private var dismissedPhraseID: Int?
     /// Finished phrases of the request still being transcribed.
     private var piecesPending = 0
     private var wakeBusy = false
+    private var wakeSkips = 0
     static let utteranceGap: Duration = .milliseconds(1000)
     /// After the wake word alone, how long it waits for you to start.
     static let wakeWait: Duration = .seconds(7)
@@ -945,8 +948,15 @@ public final class NotchEngine {
     /// A phrase in progress: show it live if it's part of the request; else its first second decides whether it's
     /// for us ("Scott…", or "Scott" said over NotchMan talking).
     private func wakePartial(_ id: Int, _ samples: [Float]) {
-        guard !hold.isDown, !capture.isRecording, ignoredPhraseID != id, !wakeBusy else { return }
+        guard !hold.isDown, !capture.isRecording, dismissedPhraseID != id, !wakeBusy else { return }
         if utteranceOpen, utterancePhraseID != id { return }
+        // Not for us so far. "Hey Scott" can still come mid-phrase, so listen to its last few seconds, once a second.
+        var samples = samples
+        if !utteranceOpen, ignoredPhraseID == id {
+            wakeSkips += 1
+            guard wakeSkips.isMultiple(of: 2) else { return }
+            samples = samples.suffix(Int(VoiceCapture.sampleRate * 3))
+        }
         wakeBusy = true
         Task { [weak self] in
             defer { self?.wakeBusy = false }
@@ -956,11 +966,13 @@ public final class NotchEngine {
                 self.voice.live = Self.join(self.utterance, self.piece(of: text, phrase: id))
                 return
             }
-            if let request = Speaker.shared.isSpeaking ? WakeWord.after(text) : WakeWord.strip(text) {
+            // You closed it, or held the key, while this was being transcribed.
+            guard self.dismissedPhraseID != id, !self.hold.isDown, !self.capture.isRecording else { return }
+            if let request = Speaker.shared.isSpeaking ? WakeWord.request(in: text) : WakeWord.strip(text) {
                 self.openUtterance(phrase: id)
                 self.voice.live = request
             } else if samples.count > Int(VoiceCapture.sampleRate * 1.2) {
-                self.ignoredPhraseID = id  // not for us; stop transcribing it as it goes
+                self.ignoredPhraseID = id
             }
         }
     }
@@ -994,8 +1006,8 @@ public final class NotchEngine {
                 self.waitForMore()
                 return
             }
-            guard !text.isEmpty,
-                  let request = Speaker.shared.isSpeaking ? WakeWord.after(text) : WakeWord.strip(text) else { return }
+            guard !text.isEmpty, self.dismissedPhraseID != id,
+                  let request = Speaker.shared.isSpeaking ? WakeWord.request(in: text) : WakeWord.strip(text) else { return }
             self.openUtterance(phrase: nil)
             self.utterance = request
             self.voice.live = request
@@ -1006,7 +1018,7 @@ public final class NotchEngine {
 
     /// The words of a phrase that belong to the request: after the wake word, in the phrase that had it.
     private func piece(of text: String, phrase id: Int) -> String {
-        id == wakePhraseID ? (WakeWord.after(text) ?? text) : text
+        id == wakePhraseID ? (WakeWord.request(in: text) ?? text) : text
     }
 
     /// Mostly words of what it just said (three words or more): the mic hearing its own voice.
@@ -1134,6 +1146,7 @@ public final class NotchEngine {
 
     /// Stops listening and whatever the spoken request was doing (Esc).
     private func cancelTalking() {
+        if utteranceOpen, let id = utterancePhraseID { dismissedPhraseID = id }
         followUpTask?.cancel()
         endWakeListening()
         liveTask?.cancel()

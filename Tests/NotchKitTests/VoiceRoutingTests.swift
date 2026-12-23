@@ -104,9 +104,22 @@ import Testing
 
     @Test func ignoresEverythingElse() {
         #expect(WakeWord.strip("I told Scott to open Spotify", name: "Scott") == nil, "only at the start")
+        #expect(WakeWord.strip("Okay so that should work. Hey Scott, open Spotify.", name: "Scott") == "Open Spotify.")
+        #expect(WakeWord.request(in: "Hey Scott, text Scott that I'm late", name: "Scott") == "Text Scott that I'm late")
+        for misheard in ["Face got open Spotify", "Pay Scott open Spotify", "PScot open Spotify", "Hey Stark open Spotify",
+                         "Hey scan open Spotify", "A Scott open Spotify"] {
+            #expect(WakeWord.strip(misheard, name: "Scott") == "Open Spotify", "\(misheard)")
+        }
+        #expect(WakeWord.strip("Скот.", name: "Scott") == "")
+        #expect(WakeWord.strip("Face got open Spotify", name: "Jarvis") == nil, "another name's mishearings")
         #expect(WakeWord.strip("Scotland is cold", name: "Scott") == nil)
         #expect(WakeWord.strip("spot the difference", name: "Scott") == nil)
         #expect(WakeWord.strip("", name: "Scott") == nil)
+        for other in ["Start.", "Stop.", "It's good.", "He's got a new car", "I got open tabs", "A slot opened up",
+                      "Hey, so I was thinking", "Hey stop that", "Hey, sorry I'm late", "Hey some people", "Pay the rent",
+                      "In that case Scott is right", "The mascot is here", "Face it", "Hey"] {
+            #expect(WakeWord.strip(other, name: "Scott") == nil, "\(other)")
+        }
     }
 
     @Test func heardOverItsOwnVoice() {

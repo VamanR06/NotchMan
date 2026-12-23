@@ -276,14 +276,56 @@ public enum WakeWord {
     static let stopWords: Set<String> = ["stop", "cancel", "never mind", "nevermind", "shut up", "quiet", "be quiet",
                                          "that's all", "thanks", "thank you"]
 
+    /// What quiet or noisy speech turns "hey Scott" into, from running synthetic voices through the model: "Face got
+    /// open Spotify", "Pay Scott", "Hey stark". Only for the default name, and only as the first words of a phrase.
+    private static let misheardHey: Set<String> = ["face", "case", "ace", "pay", "faith", "age", "stage", "babe", "place", "page", "hay", "a"]
+    private static let misheardScott: Set<String> = ["scott", "scot", "scots", "got", "god", "cot", "slot"]
+    private static let afterHey: Set<String> = ["got", "god", "scan", "scar", "scarf", "scarlett", "spot", "star", "start",
+                                                "stark", "starts", "stalls"]
+    private static let runTogether: Set<String> = ["heyscott", "heyscot", "hayscott", "hayscot", "facecot", "facegot", "pscot", "pscott",
+                                                   "pescot", "pescott"]
+
     public static func strip(_ heard: String, name: String = WakeWord.name) -> String? {
         let key = VocabularyFix.letters(name)
         guard !key.isEmpty else { return nil }
-        var words = heard.split(separator: " ").map(String.init)
-        if let first = words.first, greetings.contains(VocabularyFix.letters(first)), words.count > 1 { words.removeFirst() }
-        guard let first = words.first, isName(first, key: key) else { return nil }
-        let rest = words.dropFirst().joined(separator: " ")
-        return VoiceRouting.dropping(prefixWords: 0, from: rest)
+        // "Скот" is the same word in another alphabet, as the many-language model sometimes writes it.
+        let heard = heard.applyingTransform(.toLatin, reverse: false) ?? heard
+        let words = heard.split(separator: " ").map(String.init)
+        let spoken = words.map(VocabularyFix.letters)
+        func rest(after count: Int) -> String {
+            VoiceRouting.dropping(prefixWords: 0, from: words.dropFirst(count).joined(separator: " "))
+        }
+        guard let first = spoken.first else { return nil }
+        if isName(first, key: key) { return rest(after: 1) }
+        if words.count == 1, isNearly(first, key: key) { return "" }  // "Scotch.", all on its own
+        if words.count > 1, greetings.contains(first) {
+            if isName(spoken[1], key: key) || isNearly(spoken[1], key: key) { return rest(after: 2) }
+        }
+        if key == VocabularyFix.letters(defaultName) {
+            if runTogether.contains(first) { return rest(after: 1) }
+            if words.count > 1 {
+                if first == "hey", afterHey.contains(spoken[1]) { return rest(after: 2) }
+                // "A scot…" but not "a slot", "a god".
+                if misheardHey.contains(first), misheardScott.contains(spoken[1]), first != "a" || isName(spoken[1], key: key) {
+                    return rest(after: 2)
+                }
+            }
+        }
+        // Said on the heels of something else ("…that should work. Hey Scott, open Spotify"): only with the "hey".
+        for index in spoken.indices.dropLast() where spoken[index] == "hey" && isName(spoken[index + 1], key: key) {
+            return rest(after: index + 2)
+        }
+        return nil
+    }
+
+    /// Two letters off, starting the same: enough when there's a "hey" before it or nothing else was said.
+    private static func isNearly(_ spoken: String, key: String) -> Bool {
+        key.count >= 5 && spoken.count >= 4 && spoken.first == key.first && VocabularyFix.distance(spoken, key) <= 2
+    }
+
+    /// The request in a phrase that has the wake word: from its start, or after the name wherever it was said.
+    public static func request(in heard: String, name: String = WakeWord.name) -> String? {
+        strip(heard, name: name) ?? after(heard, name: name)
     }
 
     /// The name anywhere in what was heard ("…and dark mode is Scott stop"): what follows its last mention. For

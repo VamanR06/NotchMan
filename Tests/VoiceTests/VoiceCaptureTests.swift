@@ -93,3 +93,14 @@ import Testing
         #expect(VoiceCapture.rms([0.5, -0.5]) == 0.5)
     }
 }
+
+@Suite struct LevelingTests {
+    @Test func quietSpeechIsBroughtUpAndLoudIsLeftAlone() {
+        let quiet = (0..<1600).map { Float(sin(Double($0) / 5)) * 0.01 }
+        #expect(VoiceCapture.rms(Transcriber.leveled(quiet)) > 0.05)
+        let loud = quiet.map { $0 * 40 }
+        #expect(Transcriber.leveled(loud) == loud)
+        let silence = [Float](repeating: 0.0001, count: 1600)
+        #expect(Transcriber.leveled(silence) == silence, "silence isn't turned into noise")
+    }
+}
