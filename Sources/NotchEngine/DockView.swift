@@ -5,21 +5,26 @@ import NotchKit
 /// then an All Apps button for the rest (see `NotchViewModel.dockApps`).
 struct DockView: View {
     let model: NotchViewModel
+    @Namespace private var selection
 
     var body: some View {
         let dock = model.dockApps
         HStack(spacing: model.dockSpacing) {
             ForEach(dock.shown, id: \.id) { app in
                 DockItem(name: app.name, systemImage: app.iconSystemName, badge: app.dockBadge,
-                         isSelected: app.id == model.selectedAppID && !model.isLauncherOpen) {
+                         accent: app.accentColor ?? NotchStyle.accent(for: app.id),
+                         isSelected: app.id == model.selectedAppID && !model.isLauncherOpen, selection: selection) {
                     model.userSelect(app.id)
                 }
             }
             if dock.overflow {
                 DockItem(name: "All Apps", systemImage: "square.grid.2x2", badge: hiddenBadge(shown: dock.shown),
-                         isSelected: model.isLauncherOpen, action: model.toggleLauncher)
+                         accent: NotchStyle.primary, isSelected: model.isLauncherOpen, selection: selection,
+                         action: model.toggleLauncher)
             }
         }
+        .animation(NotchStyle.snappy, value: model.selectedAppID)
+        .animation(NotchStyle.snappy, value: model.isLauncherOpen)
         .frame(width: model.expandedWingWidth, alignment: .leading)
     }
 
@@ -47,7 +52,7 @@ struct AppLauncher: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.black)
+        .background(Color.black.opacity(0.94))
     }
 }
 
@@ -63,6 +68,7 @@ private struct LauncherTile: View {
             VStack(spacing: 6) {
                 Image(systemName: app.iconSystemName)
                     .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(NotchStyle.accent(for: app.id))
                     .frame(height: 24)
                     .overlay(alignment: .topTrailing) {
                         if let badge = app.dockBadge { BadgeMark(badge: badge).offset(x: 5, y: -2) }
@@ -73,20 +79,25 @@ private struct LauncherTile: View {
                 if let shortcut {
                     Text(shortcut)
                         .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(NotchStyle.tertiary)
                 }
             }
-            .foregroundStyle(.white.opacity(isSelected || hovering ? 1 : 0.75))
+            .foregroundStyle(isSelected || hovering ? NotchStyle.primary : NotchStyle.secondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(.white.opacity(isSelected ? 0.16 : hovering ? 0.1 : 0.05))
-            )
+            .background {
+                RoundedRectangle(cornerRadius: NotchStyle.cardRadius, style: .continuous)
+                    .fill(isSelected ? NotchStyle.fillSelected : hovering ? NotchStyle.fillHover : NotchStyle.fill)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: NotchStyle.cardRadius, style: .continuous)
+                            .strokeBorder(NotchStyle.cardEdge, lineWidth: 0.5)
+                    }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .animation(NotchStyle.snappy, value: hovering)
     }
 }
 
@@ -94,7 +105,9 @@ private struct DockItem: View {
     let name: String
     let systemImage: String
     let badge: NotchBadge?
+    let accent: Color
     let isSelected: Bool
+    let selection: Namespace.ID
     let action: () -> Void
     @State private var hovering = false
     /// The name label, shown after resting on the icon briefly (like a browser tab's tooltip). macOS tooltips
@@ -105,13 +118,26 @@ private struct DockItem: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(isSelected ? .white : .white.opacity(0.55))
+                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? accent : hovering ? NotchStyle.primary : NotchStyle.tertiary)
                 .frame(width: 28, height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(.white.opacity(isSelected ? 0.18 : hovering ? 0.08 : 0))
-                )
+                .background {
+                    if isSelected {
+                        // Slides from icon to icon as you switch.
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(accent.opacity(0.16))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(accent.opacity(0.25), lineWidth: 0.5)
+                            }
+                            .shadow(color: accent.opacity(0.25), radius: 6)
+                            .matchedGeometryEffect(id: "selected", in: selection)
+                    } else if hovering {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(NotchStyle.fill)
+                    }
+                }
+                .scaleEffect(hovering && !isSelected ? 1.06 : 1)
+                .animation(NotchStyle.snappy, value: hovering)
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) {
@@ -124,11 +150,12 @@ private struct DockItem: View {
                     .foregroundStyle(.white)
                     .fixedSize()
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color(white: 0.22))
-                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
-                    )
+                    .background {
+                        Capsule()
+                            .fill(Color(white: 0.16))
+                            .overlay { Capsule().strokeBorder(NotchStyle.cardEdge, lineWidth: 0.5) }
+                            .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
+                    }
                     .offset(y: 28)
                     .transition(.opacity)
                     .allowsHitTesting(false)
@@ -157,7 +184,7 @@ private struct BadgeMark: View {
     var body: some View {
         switch badge {
         case .dot(let color):
-            Circle().fill(color).frame(width: 6, height: 6)
+            NotchDot(color)
         case .busy:
             Circle()
                 .fill(.white)

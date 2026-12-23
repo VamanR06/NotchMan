@@ -8,12 +8,8 @@ struct ChatsButton: View {
     var body: some View {
         Button(action: app.toggleChatList) {
             Label("Chats", systemImage: "bubble.left.and.text.bubble.right")
-                .font(.system(size: 11, weight: .semibold))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Capsule().fill(.white.opacity(app.showingChatList ? 0.25 : 0.12)))
-                .foregroundStyle(.white)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchPillButtonStyle(.ghost, isOn: app.showingChatList))
         .help(app.showingChatList ? "Back to the chat" : "Your ChatGPT, Claude and Muse chats")
     }
 }
@@ -33,12 +29,8 @@ struct SyncChatsButton: View {
                 }
                 Text(app.chatListSyncing ? "Syncing…" : "Sync")
             }
-            .font(.system(size: 11, weight: .semibold))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill(.white.opacity(0.12)))
-            .foregroundStyle(.white)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notchGhost)
         .disabled(app.chatListSyncing)
         .help("Read every \(which) chat from the site, and remove ones you deleted there")
     }
@@ -105,37 +97,18 @@ struct ChatListView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.07)))
     }
 
     /// All | ChatGPT | Claude | Muse.
     private var filters: some View {
-        HStack(spacing: 2) {
-            filter(nil, "All")
-            ForEach(ChatService.allCases) { service in filter(service, service.name) }
-        }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
-        .fixedSize()
-    }
-
-    private func filter(_ service: ChatService?, _ name: String) -> some View {
-        let selected = app.chatListFilter == service
-        return Button { app.chatListFilter = service } label: {
-            HStack(spacing: 4) {
-                if let service, app.chatListLoading.contains(service) {
-                    NotchSpinner(size: 9, lineWidth: 1.4)
-                }
-                Text(name)
+        let tabs: [NotchTabs<ChatService?>.Tab] = [.init(nil, "All")] + ChatService.allCases.map { service in
+            .init(service, service.name) {
+                if app.chatListLoading.contains(service) { NotchSpinner(size: 9, lineWidth: 1.4) }
             }
-            .font(.system(size: 11, weight: selected ? .semibold : .regular))
-            .foregroundStyle(selected ? .white : .white.opacity(0.65))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(selected ? 0.2 : 0)))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        return NotchTabs(tabs, selection: app.chatListFilter) { app.chatListFilter = $0 }
+            .fixedSize()
     }
 
     private func list(_ groups: [(section: ChatThreads.Section, threads: [ChatThread])]) -> some View {
@@ -274,7 +247,7 @@ private struct ChatThreadRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(hovering ? 0.08 : 0)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
             .notchSelected(selected)
             .contentShape(Rectangle())
         }

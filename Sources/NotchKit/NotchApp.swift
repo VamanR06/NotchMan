@@ -24,6 +24,9 @@ public protocol NotchApp: AnyObject {
     var activity: NotchActivity? { get }
     /// Optional status mark on the app's dock icon.
     var dockBadge: NotchBadge? { get }
+    /// The color the open notch glows with while this app shows, when it has one of its own right now (the album
+    /// art's). Nil uses the app's fixed accent (`NotchStyle.accent(for:)`).
+    var accentColor: Color? { get }
 
     /// Called once at launch. Start services, timers and observers here.
     func activate(context: NotchContext)
@@ -72,6 +75,7 @@ public extension NotchApp {
     var expandedWidth: CGFloat { 620 }
     var activity: NotchActivity? { nil }
     var dockBadge: NotchBadge? { nil }
+    var accentColor: Color? { nil }
     var acceptsFileDrags: Bool { false }
     func fileDragEntered(_ urls: [URL]) {}
     func commands(for query: String) -> NotchCommands { .none }

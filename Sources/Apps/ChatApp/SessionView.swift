@@ -241,7 +241,8 @@ struct AgentSessionView: View {
                     }
                     if let liveReply {
                         Gutter(mark: "⏺", color: .white.opacity(0.85)) {
-                            MarkdownView(text: liveReply)
+                            // Read off the terminal, so its tables are box drawings: back to Markdown first.
+                            MarkdownView(text: TerminalMarkdown.unrender(liveReply))
                         }
                         .transition(.opacity)
                     }
@@ -269,8 +270,8 @@ struct AgentSessionView: View {
                 visiblePrompt = PromptMark.current(visible: ids, in: items) ?? visiblePrompt
             })
             // A terminal's black, with the faint frame the notch's terminals have.
-            .background(RoundedRectangle(cornerRadius: 10).fill(.black))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.1)))
             .overlay(alignment: .trailing) {
                 if prompts.count > 1, claudePrompt == nil, claudeScreen == nil {
                     PromptRail(prompts: prompts, current: follow ? prompts.last?.id : visiblePrompt) { id in
@@ -298,7 +299,7 @@ struct AgentSessionView: View {
                     } label: {
                         Label("New messages", systemImage: "arrow.down").font(.system(size: 10.5, weight: .medium))
                             .padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(Capsule().fill(Color.accentColor))
+                            .background(Capsule().fill(NotchStyle.accent(for: "chat")))
                     }
                     .buttonStyle(.plain)
                     .padding(.bottom, 8)
@@ -760,8 +761,8 @@ private struct PromptRail: View {
         .defaultScrollAnchor(.bottom)
         .frame(width: 240)
         .frame(height: min(280, CGFloat(prompts.count) * 23 + 8))  // fits its rows, up to a point
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.11)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.11)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.1)))
         .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
     }
 }
@@ -783,7 +784,7 @@ private struct PromptRailRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(isCurrent ? 0.12 : hovering ? 0.07 : 0)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(isCurrent ? 0.12 : hovering ? 0.07 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1134,7 +1135,7 @@ private struct ToolCallRow: View {
             if expanded { detail.padding(.leading, 21) }
         }
         .padding(.horizontal, 4).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(expanded ? 0.06 : hovering ? 0.04 : 0)))
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(expanded ? 0.06 : hovering ? 0.04 : 0)))
         .onHover { hovering = $0 }
     }
 

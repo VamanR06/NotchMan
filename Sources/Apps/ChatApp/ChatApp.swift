@@ -1610,14 +1610,6 @@ struct ChatView: View {
                     SyncChatsButton(app: app)
                 } else if app.showingOverview {
                     button("arrow.clockwise", "Refresh agents") { Task { await app.agentMonitor.refresh() } }
-                    Button { app.composingAgent.toggle() } label: {
-                        Label("New Agent", systemImage: "plus")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Capsule().fill(.white.opacity(app.composingAgent ? 0.25 : 0.12)))
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
                 } else {
                     if let toast = app.toast {
                         Text(toast)
@@ -1667,7 +1659,7 @@ struct ChatView: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: NotchStyle.cardRadius, style: .continuous))
             }
         }
         .onAppear { if !app.showingOverview && !app.showingChatList { app.markSeen(app.service) } }
@@ -1678,12 +1670,8 @@ struct ChatView: View {
     private func button(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.7))
-                .frame(width: 22, height: 20)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchIconButtonStyle(size: 24))
         .help(help)
     }
 }
@@ -1692,51 +1680,34 @@ struct ChatView: View {
 private struct ServiceTabs: View {
     @Bindable var app: ChatApp
 
+    private enum Pick: Hashable { case overview, service(ChatService) }
+
     var body: some View {
-        HStack(spacing: 2) {
-            let overviewSelected = app.showingOverview && !app.showingChatList
-            Button {
+        var tabs: [NotchTabs<Pick>.Tab] = [
+            .init(.overview, "Overview") {
+                if !app.unseenAgents.isEmpty { NotchDot(.orange, size: 5) }
+            },
+        ]
+        for service in ChatService.allCases {
+            tabs.append(.init(.service(service), service.name,
+                              help: app.isBusy(service) ? "\(service.name) is writing a reply" : service.name) {
+                if app.isBusy(service) {
+                    NotchSpinner(size: 10, lineWidth: 1.6)
+                } else if app.unread.contains(service) {
+                    NotchDot(.green, size: 5)
+                }
+            })
+        }
+        let selection: Pick? = app.showingChatList ? nil
+            : app.showingOverview ? .overview : .service(app.service)
+        return NotchTabs(tabs, selection: selection) { pick in
+            switch pick {
+            case .overview:
                 app.showingOverview = true
                 app.showingChatList = false
-            } label: {
-                HStack(spacing: 5) {
-                    Text("Overview")
-                    if !app.unseenAgents.isEmpty {
-                        Circle().fill(.orange).frame(width: 6, height: 6)
-                    }
-                }
-                .font(.system(size: 12, weight: overviewSelected ? .semibold : .regular))
-                .foregroundStyle(overviewSelected ? .white : .white.opacity(0.65))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(overviewSelected ? 0.2 : 0)))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            ForEach(ChatService.allCases) { service in
-                let selected = !app.showingOverview && !app.showingChatList && service == app.service
-                Button { app.show(service) } label: {
-                    HStack(spacing: 5) {
-                        Text(service.name)
-                        if app.isBusy(service) {
-                            NotchSpinner(size: 10, lineWidth: 1.6)
-                        } else if app.unread.contains(service) {
-                            Circle().fill(.green).frame(width: 6, height: 6)
-                        }
-                    }
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .white : .white.opacity(0.65))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(selected ? 0.2 : 0)))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(app.isBusy(service) ? "\(service.name) is writing a reply" : service.name)
+            case .service(let service):
+                app.show(service)
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
     }
 }

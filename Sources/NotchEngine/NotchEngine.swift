@@ -82,6 +82,8 @@ public final class NotchEngine {
         voice.commands = { [weak self] query in self?.commands(for: query) ?? .none }
         voice.present = { [weak self] presentation in self?.presentVoice(presentation) }
         NotchSpeech.shared.speak = { text in if Speaker.isEnabled { Speaker.shared.speak(text) } }
+        NotchSpeech.shared.begin = { if Speaker.isEnabled { Speaker.shared.begin() } }
+        NotchSpeech.shared.add = { text in if Speaker.isEnabled { Speaker.shared.enqueue(text) } }
         hotKey?.update()
         MainThreadWatchdog.shared.start()
         huds = SystemHUDs { [weak self] transient in self?.showTransient(transient) }
@@ -96,7 +98,7 @@ public final class NotchEngine {
                 }
             }
         }
-        WakeListener.shared.onPhrase = { [weak self] id, samples in self?.wakePhrase(id, samples) }
+        WakeListener.shared.onPhrase = { [weak self] id, samples, continues in self?.wakePhrase(id, samples, continues: continues) }
         WakeListener.shared.onPartial = { [weak self] id, samples in self?.wakePartial(id, samples) }
         WakeListener.shared.onStart = { [weak self] id in self?.wakeStart(id) }
         voice.onFollowUp = { [weak self] in self?.listenForFollowUp() }
@@ -271,6 +273,14 @@ public final class NotchEngine {
                                  closeCommandBar: { [weak self, weak model] in
                                      guard let self, let model else { return }
                                      self.closeCommandBar(on: model)
+                                 },
+                                 closeVoice: { [weak self, weak model] in
+                                     guard let self, let model else { return }
+                                     self.closeVoice(on: model)
+                                 },
+                                 showVoice: { [weak self, weak model] in
+                                     guard let self, let model else { return }
+                                     self.showVoice(on: model)
                                  })
         panel.contentView = FirstMouseHostingView(rootView: root)
         panel.ignoresMouseEvents = true
@@ -311,6 +321,14 @@ public final class NotchEngine {
         })
         // Closing the notch at any point stops the reply being read out (and talking, if you were).
         model.onClosed = { [weak self] in self?.voiceNotchClosed() }
+        // A spoken answer stays on screen; a click elsewhere only stops it talking.
+        model.voiceHasResult = { [weak self] in self?.voice.hasResult ?? false }
+        model.onVoiceClickedOutside = { [weak self] in self?.quietVoice() }
+        model.voiceIsTalking = { [weak self] in
+            guard let self else { return false }
+            let listening = (self.voice.phase == .listening || self.voice.phase == .transcribing) && !self.voice.question.isEmpty
+            return Speaker.shared.isSpeaking || listening
+        }
         model.onCollapse = { [weak panel] in
             guard let panel, panel.isKeyWindow else { return }
             panel.makeFirstResponder(nil)
@@ -729,8 +747,8 @@ public final class NotchEngine {
         notch.panel.makeKey()
     }
 
-    /// The notch closed. Esc already cancelled everything; a click outside leaves a task running (it says when it's
-    /// done) but stops the voice and any listening.
+    /// The notch closed. Esc and ✕ already cancelled everything; otherwise a task keeps running (it says when it's
+    /// done) and an answer is kept behind the voice chip, but the voice and any listening stop.
     private func voiceNotchClosed() {
         Speaker.shared.clear()
         liveTask?.cancel()
@@ -739,9 +757,46 @@ public final class NotchEngine {
             capture.cancel()
             hold = HoldToTalk()
             endWakeListening()
+        } else if voice.hasResult {
+            quietVoice()
         } else {
             cancelTalking()
         }
+    }
+
+    /// Stops it talking and listening for more, and keeps what it said on screen.
+    private func quietVoice() {
+        voice.mute()
+        Speaker.shared.stop()
+        followUpTask?.cancel()
+        liveTask?.cancel()
+        talkTask?.cancel()
+        capture.cancel()
+        hold = HoldToTalk()
+        endWakeListening()
+        voice.stopFollowingUp()
+    }
+
+    /// The voice panel's ✕: stop everything and put the answer away (closing the notch if it opened just for this).
+    private func closeVoice(on model: NotchViewModel) {
+        Speaker.shared.clear()
+        cancelTalking()
+        guard let notch = notches.values.first(where: { $0.model === model }) else { return }
+        if model.barOpenedNotch {
+            closeFromKeyboard(notch)
+        } else {
+            withAnimation(NotchStyle.snappy) { model.isVoiceShown = false }
+            model.keyboardHeld = false
+        }
+    }
+
+    /// The voice chip: back to the answer (or the task still working).
+    private func showVoice(on model: NotchViewModel) {
+        voiceModel = model
+        voice.cameBack()
+        model.isLauncherOpen = false
+        model.isCommandBarShown = false
+        withAnimation(NotchStyle.snappy) { model.isVoiceShown = true }
     }
 
     /// Opening the notch while a spoken request works out of sight (or finished there, unseen) shows its panel:
@@ -765,6 +820,8 @@ public final class NotchEngine {
             _ = voice.phase
             _ = voice.reply
             _ = voice.question
+            _ = voice.heard
+            _ = voice.steps
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -788,12 +845,19 @@ public final class NotchEngine {
         guard let model = voiceModel else { return }
         let text: String
         switch voice.phase {
-        case .answered: text = voice.reply
+        case .answered, .working: text = voice.reply
         case .listening: text = voice.question.isEmpty ? "" : "\n\n"
         default: text = ""
         }
-        let lines = text.isEmpty ? 0 : text.split(separator: "\n").reduce(0) { $0 + max(1, ($1.count + 59) / 60) }
-        let height = min(NotchViewModel.maxVoiceHeight, max(NotchViewModel.voiceSize.height, CGFloat(lines) * 23 + 64))
+        func lines(_ text: String, perLine: Int) -> Int {
+            text.isEmpty ? 0 : text.split(separator: "\n").reduce(0) { $0 + max(1, ($1.count + perLine - 1) / perLine) }
+        }
+        // What you said (all of it, small), the steps it took (up to five, or one folded line once answered), the reply.
+        let heard = voice.phase == .listening ? 0 : lines(voice.heard, perLine: 82)
+        let stepRows = voice.steps.isEmpty ? 0 : voice.phase == .working ? min(voice.steps.count, 5) : 1
+        let height = min(NotchViewModel.maxVoiceHeight,
+                         max(NotchViewModel.voiceSize.height,
+                             CGFloat(lines(text, perLine: 66)) * 23 + CGFloat(heard) * 17 + CGFloat(stepRows) * 20 + 72))
         guard abs(model.voiceContentHeight - height) > 1 else { return }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) { model.voiceContentHeight = height }
     }
@@ -879,13 +943,15 @@ public final class NotchEngine {
         }
     }
 
-    /// A finished phrase: the next part of an open request, or "Scott, …" said in one go.
-    private func wakePhrase(_ id: Int, _ samples: [Float]) {
+    /// A finished phrase: the next part of an open request, or "Scott, …" said in one go. One cut because it ran
+    /// long (`continues`) hands straight on to the next phrase, which is part of the request too: you're still
+    /// talking, so the request mustn't end in the gap.
+    private func wakePhrase(_ id: Int, _ samples: [Float], continues: Bool = false) {
         guard !hold.isDown, !capture.isRecording else { return }
         let partOfRequest = utteranceOpen && utterancePhraseID == id
         if utteranceOpen, !partOfRequest { return }
         if partOfRequest {
-            utterancePhraseID = nil
+            utterancePhraseID = continues ? id + 1 : nil
             piecesPending += 1
         }
         Task { [weak self] in
@@ -911,6 +977,7 @@ public final class NotchEngine {
             self.openUtterance(phrase: nil)
             self.utterance = request
             self.voice.live = request
+            if continues { self.utterancePhraseID = id + 1 }
             self.waitForMore()
         }
     }

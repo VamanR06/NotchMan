@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import NotchKit
 
 /// Claude's plan from plan mode, rendered beside the session: the whole file (`~/.claude/plans/…md`), read again as
 /// Claude edits it. Opens on its own when Claude asks you to approve the plan, so you read it while you decide.
@@ -25,7 +26,7 @@ struct PlanPanel: View {
                 .buttonStyle(.plain).foregroundStyle(.white.opacity(0.5)).help("Hide the plan")
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            NotchDivider()
             ScrollView(.vertical) {
                 Group {
                     if let text, !text.isEmpty {
@@ -40,8 +41,8 @@ struct PlanPanel: View {
             }
             .scrollContentBackground(.hidden)
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.1)))
         // Re-read whenever the file changes (Claude edits its plan as you talk it over).
         .task(id: path) {
             var seen: Date?

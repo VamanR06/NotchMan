@@ -13,6 +13,55 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - **Add a question the drafts missed (Jobs).** "+" beside Draft answers: pick another of the form's text boxes
   (drafted and inserted like the rest), or type the question in (drafted, then Copy). Questions you add come back on
   the next Autofill of that job; ✕ on hover takes one out.
+
+## [1.8.1] — 2026-12-20
+
+### Fixed
+- Talking to Scott for more than 12 seconds without a pause no longer ends your request mid-sentence: the words
+  after the cut were dropped and the request finished there. Long requests now carry on until you stop.
+- Do it reconnects a claude.ai connector (Trello, Notion, …) that didn't connect, then tries once more, instead of
+  answering without it. No more running `/mcp` or `claude mcp list` in a terminal by hand.
+
+## [1.8.0] — 2026-12-20
+
+### Changed
+- **A new look.** The open notch stays pure black where it meets the hardware and picks up a soft glow of the app's
+  color from the bottom, with a hairline edge that catches it and a deeper shadow. Every app has its own color
+  (Now Playing takes it from the album art). The closed notch swells slightly under the pointer before it opens;
+  opening springs, closing settles without a bounce, and content rises into focus. The dock's selection slides
+  between apps and lights up in the app's color. Tabs (Agents, Chats, Clock, Shelf) slide too. Buttons, cards and
+  fields share one style (`NotchStyle` in NotchKit): lit cards, pill buttons, one accent-colored primary action,
+  Apple's continuous corners, rounded numerals. The command bar shows results on small icon tiles with a tinted
+  selection. The Agents tab lost a row: the chats' states live on their tabs, and Terminal, Usage and New agent
+  sit beside the search.
+- **The dock is the same everywhere:** Today, your three most recently used apps (like ⌘Tab), then All Apps,
+  whichever app is open. The order is set when the notch opens and stays put while it's open.
+- **Voice:**
+  - The panel shows everything you said, not one cut-off line.
+  - A spoken answer stays on screen until you close it (✕ or Esc). A click elsewhere while it's talking (or
+    listening for more) only stops it, and gives your clicks and typing back to the app you clicked; the next click
+    closes the notch, with the answer kept behind the voice chip.
+  - Scott talks as the reply comes in: each sentence is read out as soon as it's written, and the next one is made
+    while the last plays (any reply read out now starts after its first sentence, not after all of it). The reply
+    shows as it's written too.
+  - All Apps opens while the voice panel is up.
+  - The dock row stays above the voice panel, so the rest of the notch is still a click away. Picking an app
+    tucks the answer behind a waveform chip in the top row; click the chip to see it again.
+  - Do it lists each tool call as it goes, with the call underneath (the command, the page, the Trello call).
+    Once it answers, the steps fold into one line you can open.
+- **Jobs:** the pipeline column counts every stage (To apply, Applied, OA, Interview, Pending, Offer, Rejected),
+  four to a row, with empty ones dimmed.
+
+### Fixed
+- A right-click menu in the notch (Jobs → Set Status) closed as you moved into its submenu: NotchMan was giving the
+  keyboard to the menu's own window, which dismisses it. Menus are left alone now.
+- Opening the notch or switching apps no longer shows content outside the notch for a moment: native views (lists,
+  text fields, web views) ignored the rounded clip, and content faded in before the shape had grown.
+- Tables in a Session reply that's still being written: they were read off the terminal as box drawings and came out
+  garbled. They're turned back into tables now (both of Claude Code's layouts, with wrapped cells joined), and a
+  wide table's row separators no longer cut the reply short.
+
+### Added
 - **Talk to the notch.** Hold ⌥Space, speak, let go, or say "Scott, …" (Listen for "Scott" in Settings → General →
   Voice: an always-on mic with on-device speech detection; only phrases starting with the name are acted on). A tap
   still opens the command bar. The notch opens small with a Listening waveform and your words as you say them;

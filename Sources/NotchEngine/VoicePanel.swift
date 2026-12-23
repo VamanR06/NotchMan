@@ -7,6 +7,7 @@ import Voice
 struct VoicePanel: View {
     let session: VoiceSession
     let capture: VoiceCapture
+    var close: () -> Void = {}
     private var speaker: Speaker { Speaker.shared }
     private var transcriber: Transcriber { Transcriber.shared }
     private var decisions: [PendingDecision] { PendingDecisions.shared.forCommandBar }
@@ -20,14 +21,23 @@ struct VoicePanel: View {
                 Label(modelText, systemImage: "arrow.down.circle").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
             default:
                 said
+                if !session.steps.isEmpty {
+                    VoiceSteps(steps: session.steps, working: session.phase == .working)
+                }
                 result
             }
             ForEach(decisions) { decision in DecisionChip(decision: decision) }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20).padding(.top, 12)
+        .padding(.horizontal, 8).padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.black)
+        .overlay(alignment: .topTrailing) {
+            if session.phase != .listening || !session.question.isEmpty {
+                Button(action: close) { Image(systemName: "xmark") }
+                    .buttonStyle(NotchIconButtonStyle(size: 22))
+                    .help("Close (Esc)")
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: session.phase)
         .animation(.easeOut(duration: 0.12), value: session.live)
     }
@@ -47,14 +57,14 @@ struct VoicePanel: View {
                          tint: session.phase == .listening ? .accentColor : .white.opacity(0.5))
                 Text(session.phase == .listening ? "Listening" : "Got it")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(session.phase == .listening ? Color.accentColor : .white.opacity(0.5))
+                    .foregroundStyle(session.phase == .listening ? NotchStyle.accent(for: "voice") : .white.opacity(0.5))
                     .textCase(.uppercase)
                     .tracking(0.8)
             }
             Text(session.live.isEmpty ? placeholder : session.live)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(session.live.isEmpty ? .white.opacity(0.3) : .white)
-                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.interpolate)
         }
     }
@@ -67,18 +77,24 @@ struct VoicePanel: View {
         }
     }
 
-    /// What you said, small, above the result.
+    /// What you said, all of it, small, above the result.
     private var said: some View {
         Text(session.heard)
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(.white.opacity(0.45))
-            .lineLimit(1)
+            .foregroundStyle(NotchStyle.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .padding(.trailing, 28)
     }
 
     @ViewBuilder private var result: some View {
         switch session.phase {
         case .working:
-            if decisions.isEmpty {
+            if !session.reply.isEmpty {
+                // Answering: the reply as it's written (and read out).
+                reply
+            } else if decisions.isEmpty, session.steps.isEmpty {
+                // Once it's calling tools, the step list says what it's doing; this line is for before that.
                 HStack(spacing: 10) {
                     NotchSpinner(size: 14, lineWidth: 1.8)
                     Text(session.status.isEmpty ? "Working" : session.status)
@@ -100,24 +116,32 @@ struct VoicePanel: View {
                 Label(session.reply, systemImage: symbol)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
-            } else if speaker.isSpeaking, !speaker.transcript.isEmpty {
-                ScrollView(.vertical, showsIndicators: false) {
-                    SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
-                }
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    Text(session.reply)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.white)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                reply
             }
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 14)).foregroundStyle(.orange).lineLimit(3)
         default:
             EmptyView()
+        }
+    }
+
+    /// The reply: while it's read out, the words light up as they're said; else the text, selectable.
+    @ViewBuilder private var reply: some View {
+        if speaker.isSpeaking, !speaker.transcript.isEmpty {
+            ScrollView(.vertical, showsIndicators: false) {
+                SpokenWords(text: speaker.transcript, spoken: speaker.spokenCount)
+            }
+            .defaultScrollAnchor(.bottom)
+        } else {
+            ScrollView(.vertical, showsIndicators: false) {
+                Text(session.reply)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
@@ -128,6 +152,89 @@ struct VoicePanel: View {
         case .failed(let error): "Couldn't get the voice model: \(error)"
         default: "Talking needs a one-time download (about 500 MB). Settings → General → Voice."
         }
+    }
+}
+
+/// What a task did: each tool call, with the call itself (the command, the page, the connector call) underneath.
+/// While it works the latest few show, the newest with a spinner; once it's answered they fold into one line you
+/// can open.
+struct VoiceSteps: View {
+    let steps: [ToolStep]
+    let working: Bool
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if working || expanded {
+                if !working {
+                    toggle
+                }
+                let shown = working ? Array(steps.suffix(5)) : steps
+                if working, steps.count > shown.count {
+                    Text("\(steps.count - shown.count) earlier")
+                        .font(.system(size: 10.5)).foregroundStyle(NotchStyle.tertiary)
+                }
+                ForEach(shown, id: \.index) { step in
+                    row(step, current: working && step.index == steps.last?.index)
+                }
+            } else {
+                toggle
+            }
+        }
+        .animation(NotchStyle.snappy, value: steps.count)
+        .animation(NotchStyle.snappy, value: expanded)
+    }
+
+    private var toggle: some View {
+        Button { expanded.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                Text(steps.count == 1 ? "1 step" : "\(steps.count) steps")
+                Text(steps.map(\.title).uniqued().prefix(3).joined(separator: " · "))
+                    .foregroundStyle(NotchStyle.quaternary)
+                    .lineLimit(1)
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(NotchStyle.tertiary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func row(_ step: ToolStep, current: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Group {
+                if current {
+                    NotchSpinner(size: 9, lineWidth: 1.4)
+                } else {
+                    Image(systemName: "checkmark").font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(NotchStyle.accent(for: "voice").opacity(0.8))
+                }
+            }
+            .frame(width: 11)
+            Text(step.title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(current ? NotchStyle.primary : NotchStyle.secondary)
+                .fixedSize()
+            if let detail = step.detail {
+                Text(detail)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(NotchStyle.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(detail)
+            }
+        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+}
+
+private extension Array where Element == String {
+    func uniqued() -> [String] {
+        var seen = Set<String>()
+        return filter { seen.insert($0).inserted }
     }
 }
 
@@ -213,7 +320,7 @@ struct DecisionChip: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+        .notchCard(radius: 12)
     }
 }
 
@@ -233,7 +340,7 @@ struct PillButton: View {
             Text(title)
                 .font(.system(size: 11, weight: prominent ? .semibold : .regular))
                 .padding(.horizontal, 11).padding(.vertical, 4)
-                .background(Capsule().fill(prominent ? Color.accentColor : .white.opacity(0.12)))
+                .background(Capsule().fill(prominent ? NotchStyle.accent(for: "voice") : .white.opacity(0.12)))
         }
         .buttonStyle(.plain)
     }

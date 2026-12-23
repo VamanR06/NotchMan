@@ -10,7 +10,7 @@ struct JobsView: View {
             if app.isSignedIn {
                 Pipeline(app: app)
                     .frame(width: 120, alignment: .leading)
-                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                NotchDivider(.vertical)
             }
 
             if !app.isSignedIn {
@@ -80,7 +80,7 @@ struct ThisPageCard: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.06)))
+        .notchCard(radius: 12)
     }
 
     // MARK: Header
@@ -147,7 +147,7 @@ struct ThisPageCard: View {
                 Label("Autofill", systemImage: "wand.and.stars")
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.accentColor))
+                    .background(Capsule().fill(NotchStyle.accent(for: "jobs")))
                     .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
@@ -176,7 +176,7 @@ struct ThisPageCard: View {
                     Button(drafted ? "Redraft all" : "Draft answers", action: app.draftAnswers)
                         .buttonStyle(.plain)
                         .fontWeight(.semibold)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(NotchStyle.accent(for: "jobs"))
                         .help("Writes every open question with \(app.draftSettings.modelName), from the job description, the job's resume and your notes. Nothing goes into the page until you Insert.")
                 }
             }
@@ -325,7 +325,7 @@ private struct DraftRow: View {
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(NotchStyle.accent(for: "jobs"))
                     .disabled(app.isDrafting)
                 }
             }
@@ -358,11 +358,11 @@ private struct DraftRow: View {
                     .onExitCommand { noteOpen = false }
             }
             .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.06)))
         } else {
             Label(draft.note, systemImage: "text.bubble")
                 .font(.system(size: 10))
-                .foregroundStyle(Color.accentColor.opacity(0.8))
+                .foregroundStyle(NotchStyle.accent(for: "jobs").opacity(0.8))
                 .lineLimit(1)
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -383,7 +383,7 @@ private struct DraftRow: View {
                 .scrollContentBackground(.hidden)
                 .frame(height: 78)
                 .padding(3)
-                .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.05)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(0.05)))
         } else if !draft.text.isEmpty {
             Text(draft.text)
                 .font(.system(size: 10.5))
@@ -451,7 +451,7 @@ private struct UnlinkedPageRow: View {
         }
         .font(.system(size: 11))
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.05)))
+        .notchCard(radius: 12)
     }
 }
 
@@ -466,7 +466,7 @@ private struct DocumentChip: View {
             Text(kind == .resume ? "Resume" : "Cover").font(.system(size: 10, weight: .medium))
         }
         .padding(.horizontal, 5).padding(.vertical, 2)
-        .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.09)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.09)))
         .onDrag { NSItemProvider(contentsOf: file) ?? NSItemProvider() }
         .help("Drag \(file.lastPathComponent) onto the page's upload box")
     }
@@ -490,7 +490,7 @@ struct QuickResume: View {
                 }
                 .padding(.horizontal, 5).padding(.vertical, 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.09)))
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.09)))
                 .onDrag { NSItemProvider(contentsOf: file) ?? NSItemProvider() }
                 .help("Drag \(file.lastPathComponent) onto any upload box")
             } else if app.quickResume != nil {
@@ -684,19 +684,21 @@ private struct Pipeline: View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Applications")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(NotchStyle.accent(for: "jobs"))
             Text("\(active)")
-                .font(.system(size: 34, weight: .semibold))
+                .font(.system(size: 32, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
                 .contentTransition(.numericText())
             Text("in progress")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.6))
             Spacer(minLength: 4)
-            let stages = [JobStatus.applied, .oa, .interview, .accepted, .rejected].filter { (counts[$0] ?? 0) > 0 }
-            ForEach(Array(stride(from: 0, to: stages.count, by: 3)), id: \.self) { start in
-                HStack(spacing: 8) {
-                    ForEach(stages[start..<min(start + 3, stages.count)], id: \.self) { stat($0, counts) }
+            // Every stage, in pipeline order, four to a row; empty ones dimmed.
+            Grid(alignment: .leading, horizontalSpacing: 5, verticalSpacing: 3) {
+                ForEach(Array(stride(from: 0, to: Self.stages.count, by: 4)), id: \.self) { start in
+                    GridRow {
+                        ForEach(Self.stages[start..<min(start + 4, Self.stages.count)], id: \.self) { stat($0, counts) }
+                    }
                 }
             }
             QuickResume(app: app)
@@ -722,14 +724,19 @@ private struct Pipeline: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    static let stages: [JobStatus] = [.toApply, .applied, .oa, .interview, .pending, .accepted, .rejected]
+
     /// Tapping a count filters the list to that stage.
     private func stat(_ status: JobStatus, _ counts: [JobStatus: Int]) -> some View {
-        Button { app.filter = .status(status) } label: {
+        let count = counts[status] ?? 0
+        return Button { app.filter = .status(status) } label: {
             HStack(spacing: 3) {
                 Circle().fill(status.color).frame(width: 5, height: 5)
-                Text("\(counts[status] ?? 0)").monospacedDigit()
+                Text("\(count)").monospacedDigit()
             }
             .foregroundStyle(app.filter == .status(status) ? .white : .white.opacity(0.6))
+            .opacity(count == 0 && app.filter != .status(status) ? 0.4 : 1)
+            .fixedSize()
         }
         .buttonStyle(.plain)
         .help("Show \(status.name)")
@@ -968,7 +975,7 @@ private struct JobRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(hovering ? 0.08 : 0)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { app.open(job) }

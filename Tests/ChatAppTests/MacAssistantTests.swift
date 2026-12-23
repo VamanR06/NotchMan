@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import NotchKit
 @testable import ChatApp
 
 @MainActor @Suite struct MacAssistantTests {
@@ -109,10 +110,40 @@ import Testing
         #expect(reader.text == "Thinking")
         let changed = reader.feed(lines[0] + "\n")
         #expect(changed)
-        #expect(reader.text == "Searching Trello", "a step, not its commentary")
+        #expect(ToolStep.title(of: reader.text) == "Searching Trello", "a step, not its commentary")
+        #expect(ToolStep.decode(reader.text) == ToolStep(title: "Searching Trello", detail: "trelloSearch", index: 1))
         _ = reader.feed(lines[1] + "\n" + lines[2] + "\n")
-        #expect(reader.text == "Searching Trello")
+        #expect(ToolStep.title(of: reader.text) == "Searching Trello")
         #expect(reader.result == "Your next card is Deploy.")
+    }
+
+    @Test func statusReaderStreamsTheReplyAndStartsAgainAfterATool() {
+        var reader = MacAssistant.StatusReader()
+        func event(_ json: String) -> String { #"{"type":"stream_event","event":"# + json + "}\n" }
+        _ = reader.feed(event(#"{"type":"message_start"}"#))
+        _ = reader.feed(event(#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Let me check. "}}"#))
+        #expect(ToolStep.decode(reader.text) == .reply("Let me check. "))
+        _ = reader.feed(#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebSearch","input":{"query":"x"}}]}}"# + "\n")
+        #expect(ToolStep.title(of: reader.text) == "Searching the web")
+        _ = reader.feed(event(#"{"type":"message_start"}"#))
+        _ = reader.feed(event(#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"It's sunny. "}}"#))
+        _ = reader.feed(event(#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Take sunglasses."}}"#))
+        #expect(ToolStep.decode(reader.text) == .reply("It's sunny. Take sunglasses."), "only the message after the tool")
+    }
+
+    @Test func doItWaitsForYourConnectors() {
+        // Without it, `claude -p` started before Trello and the rest had connected, so they were missing at random.
+        #expect(MacAssistant.environment["MCP_CONNECTION_NONBLOCKING"] == "false")
+    }
+
+    @Test func aConnectorThatDidntConnectIsReported() {
+        var reader = MacAssistant.StatusReader()
+        let initLine = #"{"type":"system","subtype":"init","mcp_servers":[{"name":"claude.ai Trello","status":"failed"},{"name":"claude.ai Notion","status":"connected"},{"name":"claude.ai Gmail","status":"pending"},{"name":"local","status":"failed"}]}"#
+        let changed = reader.feed(initLine + "\n")
+        #expect(changed)
+        let step = ToolStep.decode(reader.text)
+        #expect(step.isUnavailableConnector)
+        #expect(step.title.components(separatedBy: "\n") == ["Trello", "Gmail"], "only claude.ai connectors, not connected")
     }
 
     @Test func gateAnswersInPreToolUseShape() {

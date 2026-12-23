@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import NotchKit
 
 /// What the message box offers as you type: Claude Code's slash commands after a leading "/", and the project's files
 /// after "@". Picking one completes the word; the text goes to Claude as typed, so it handles them as in its terminal.
@@ -238,15 +239,15 @@ struct SuggestionList: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(index == selected ? Color.accentColor.opacity(0.35) : .clear))
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(index == selected ? NotchStyle.accent(for: "chat").opacity(0.35) : .clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(4)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(white: 0.13)))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(white: 0.13)))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.1)))
     }
 }
 
@@ -305,6 +306,6 @@ struct PlanStrip: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.05)))
+        .notchCard(radius: 12)
     }
 }

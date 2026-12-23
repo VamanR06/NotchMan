@@ -180,11 +180,15 @@ protocol AnswerStream: Sendable {
 enum ClaudeProcess {
     static func stream<Reader: AnswerStream>(_ executable: String, _ arguments: [String], timeout: TimeInterval,
                                              in folder: String = NSHomeDirectory(),
+                                             environment extra: [String: String] = [:],
                                              reader readerType: Reader.Type = ClaudeFallback.StreamReader.self,
                                              onText: @escaping @Sendable (String) -> Void) async throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        if !extra.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(extra) { $1 }
+        }
         process.currentDirectoryURL = URL(fileURLWithPath: folder)
         process.standardInput = FileHandle.nullDevice
         let output = Pipe(), errors = Pipe()

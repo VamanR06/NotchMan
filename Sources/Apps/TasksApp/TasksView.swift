@@ -10,7 +10,7 @@ struct TasksView: View {
             if app.isConnected && app.databases.contains(where: app.isEnabled) {
                 Summary(app: app)
                     .frame(width: 120, alignment: .leading)
-                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                NotchDivider(.vertical)
             }
 
             if !app.isConnected || !app.databases.contains(where: app.isEnabled) {
@@ -48,9 +48,9 @@ private struct Summary: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Tasks")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(NotchStyle.accent(for: "tasks"))
             Text("\(app.openTasks.count)")
-                .font(.system(size: 34, weight: .semibold))
+                .font(.system(size: 38, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
                 .contentTransition(.numericText())
             Text("open")
@@ -194,12 +194,12 @@ private struct TaskRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 7).fill(isSelected ? Color.accentColor.opacity(0.35) : .white.opacity(hovering ? 0.08 : 0)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(isSelected ? NotchStyle.accent(for: "tasks").opacity(0.35) : .white.opacity(hovering ? 0.08 : 0)))
         .overlay(alignment: .trailing) {
             if isSelected {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(NotchStyle.accent(for: "tasks"))
                     .padding(.trailing, 6)
             }
         }
@@ -323,7 +323,7 @@ private struct SelectionBar: View {
             .disabled(app.reschedulableSelection.isEmpty && !pickingDate)
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.1)))
+        .notchCard(radius: 12)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -444,7 +444,7 @@ private struct TaskEditor: View {
             .font(.system(size: 11))
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+        .notchCard(radius: 12)
         .onAppear {
             app.setEditing(true)
             titleFocused = true
@@ -507,7 +507,7 @@ private struct DueEditor: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+        .notchCard(radius: 12)
         .onAppear { app.setEditing(true) }
         .onDisappear { app.setEditing(false) }
     }
