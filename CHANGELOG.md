@@ -16,6 +16,12 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - **Scott can start Claude Code sessions on this Mac.** "Clone my distance marker repo and start a Claude Code session"
   clones it beside your other projects and starts the session there (it asks before each edit and command), instead of
   opening claude.ai/code in the browser. "Cloud code" is heard as Claude Code.
+- **Talk to a Claude Code session by voice.** "Switch to bus-tracker", and what you say goes to that session, its answers
+  read out, until "go back" (or ten minutes without a word to it). Say something else while it works and its answer is
+  read out when it comes.
+- **"Stop bus-tracker"** interrupts what that session is doing and leaves it open.
+- **Scott says when a session needs you**: "bus-tracker wants to push to git", "orbit is done", "bus-tracker looks stuck".
+  Never while you're talking or an answer is being read out. Settings → General → Voice → Say when a session needs you.
 
 ### Fixed
 - Clicking away while Scott was working could leave the notch frozen on screen for seconds, showing the app underneath

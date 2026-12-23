@@ -221,6 +221,7 @@ extension ChatApp {
         let name = agent.name.count > 24 ? String(agent.name.prefix(24)) + "…" : agent.name
         context?.showTransient(NotchTransient(id: "agent.stuck", systemImage: "exclamationmark.triangle.fill",
                                               text: "\(name) · \(notice.signal.what)", tint: .orange, duration: 5))
+        announceStuck(agent)
     }
 
     /// What an approval's call does and why the agent wants it, in plain words: Haiku gets the call and the last few

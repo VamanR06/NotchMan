@@ -281,6 +281,8 @@ final class ClaudeAgentsMonitor {
     @ObservationIgnored private var queued = false
     @ObservationIgnored private var lastRun = Date.distantPast
     @ObservationIgnored private var workingSince: [String: Date] = [:]
+    /// How long each session's last finished turn ran.
+    @ObservationIgnored private(set) var lastTurn: [String: TimeInterval] = [:]
 
     /// Folders New Agent started agents in, newest first, so a new folder stays in the menu after its session ends.
     private(set) var startedFolders: [String] {
@@ -390,7 +392,11 @@ final class ClaudeAgentsMonitor {
         let previous = Dictionary(agents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let events = hasLoaded ? AgentTransitions.events(from: previous, to: fresh, workingSince: workingSince, now: now) : []
         for agent in fresh {
-            if agent.phase == .working { workingSince[agent.id] = workingSince[agent.id] ?? now } else { workingSince[agent.id] = nil }
+            if agent.phase == .working {
+                workingSince[agent.id] = workingSince[agent.id] ?? now
+            } else if let since = workingSince.removeValue(forKey: agent.id) {
+                lastTurn[agent.id] = now.timeIntervalSince(since)
+            }
         }
         agents = ClaudeAgent.sorted(fresh)
         hasLoaded = true

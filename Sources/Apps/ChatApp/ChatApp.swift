@@ -99,6 +99,10 @@ public final class ChatApp: NotchApp {
 
     /// When each agent last finished (this run of NotchMan), so Today can show what just completed.
     @ObservationIgnored private var finishedAt: [String: Date] = [:]
+    /// Spoken messages whose answers are being waited for, by session, and when the last one came (see ChatVoice).
+    @ObservationIgnored var voiceWaits: [String: Int] = [:]
+    @ObservationIgnored var voiceRepliedAt: [String: Date] = [:]
+    @ObservationIgnored var voiceStopped: Set<String> = []
     /// Finished sessions stay on Today this long.
     static let recentlyFinished: TimeInterval = 2 * 3600
 
@@ -234,6 +238,7 @@ public final class ChatApp: NotchApp {
         }
         agentMonitor.start()
         startSupervising()
+        connectVoice()
         approvalWait = context.defaults.object(forKey: "approvalWait") as? Double ?? 60
         approvalsForAllSessions = context.defaults.bool(forKey: "approvalsForAllSessions")
         approvalHookInstalled = ApprovalHook.isInstalled(in: ApprovalHook.readSettings())
@@ -872,6 +877,7 @@ public final class ChatApp: NotchApp {
         // Only sessions we know are background agents, unless asked otherwise; the rest ask in their terminal.
         guard approvalsForAllSessions || agent?.kind == .background else { return .empty }
 
+        if !isLookingAtOverview { announce(request, from: agent) }
         let decision = await waitForDecision(on: request, notify: context?.isVisible != true, agentName: agent?.name,
                                              wait: approvalWait)
         return ApprovalHook.output(decision, always: request.always).map(HookServer.Response.json) ?? .empty
@@ -987,6 +993,7 @@ public final class ChatApp: NotchApp {
         guard !isLookingAtOverview else { return }
         for event in events {
             unseenAgents.insert(event.agent.id)
+            announce(event)
             guard notifyWhenDone else { continue }
             let agent = event.agent
             // Claude's last words, so the notification says something; else just the project.
@@ -1053,7 +1060,7 @@ public final class ChatApp: NotchApp {
     }
 
     /// The session's workspace in the notch, made if needed (not shown).
-    private func workspace(for agent: ClaudeAgent) -> AgentTerminal {
+    func workspace(for agent: ClaudeAgent) -> AgentTerminal {
         let terminal = terminals[agent.id] ?? AgentTerminal(agent: agent)
         terminals[agent.id] = terminal
         // ← out of the session goes to NotchMan's Overview, not Claude Code's own agent list. The terminal stays

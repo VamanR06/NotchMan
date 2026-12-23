@@ -171,6 +171,8 @@ What you said is transcribed on this Mac, then handled by the fastest thing that
 | "hey chat, add call recruiter to my Trello To Do list" | Sent in the ChatGPT tab, in your default ChatGPT project if you set one, so your ChatGPT connectors (Trello and so on) can act. ChatGPT may ask you to confirm in the tab. Its reply is read out when it lands. |
 | "find the resume I made on chat", "what did ChatGPT say about my essay" | ChatGPT named anywhere: a conversation it names (by its title in your Chats list) opens in the ChatGPT tab; otherwise it's asked there. Do it also hands back anything that's really about your ChatGPT history. |
 | "what's next on my coachbot Trello?" | **Do it**, through your claude.ai Trello connector (see below) |
+| "switch to bus tracker", then "run the tests", … then "go back" | Everything you say goes to that Claude Code session, and its answers are read out, until "go back" or ten minutes without a word to it. "Hey chat …", "open Spotify" and answers to a waiting request still work as usual. |
+| "stop bus tracker" ("stop it" once you've switched) | Interrupts what that session is doing; it stays open |
 | "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
 | "start an agent to fix the failing tests" | A Claude Code agent in your latest project, which asks before every edit and command |
 | "yes", "go ahead", "no", "approve bus tracker" | Answers the approval that's waiting. A bare "yes" never allows a risky command; name the project instead. |
@@ -188,6 +190,12 @@ edit) waits in the bar with **Allow**, **Always** (remembered for that exact com
 **Deny**, or say "yes" / "no". For a service only your ChatGPT is connected to, say "hey chat", or list it in
 Settings → General → Voice → Send to ChatGPT when I mention. A request within five minutes of the last one continues the
 same conversation. The prompt it reads is in Settings → Prompts.
+
+**Your sessions speak up.** Scott says when a Claude Code session wants permission ("bus-tracker wants to push to git"),
+finishes a turn of 20 seconds or more, or looks stuck; several at once are one sentence. It waits until nobody's
+talking, drops news older than 45 seconds or already dealt with, and stays quiet while you're looking at Agents. Turn it
+off with **Say when a session needs you** in Settings → General → Voice. Talking to and stopping sessions works with
+background sessions (the ones NotchMan starts); one running in a terminal window can't be reached.
 
 **Speech stays on your Mac.** Transcription is Parakeet TDT 0.6b v3 on the Neural Engine, through
 [FluidAudio](https://github.com/FluidInference/FluidAudio); the model downloads once (about 500 MB) from Settings →
