@@ -71,7 +71,8 @@ import NotchKit
     @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["DUMP_PROMPT"] != nil)) func dumpPrompt() throws {
         let env = ProcessInfo.processInfo.environment
         let args = MacAssistant.arguments(request: env["DUMP_REQUEST"] ?? "", frontmostApp: nil, session: ("a", false),
-                                          model: "haiku", token: "T", projects: env["DUMP_PROJECTS"] ?? "")
+                                          model: "haiku", token: "T", projects: env["DUMP_PROJECTS"] ?? "",
+                                          local: LocalProject.find(sessions: (env["DUMP_SESSIONS"] ?? "").components(separatedBy: ":")))
         try args[1].write(toFile: env["DUMP_PROMPT"]!, atomically: true, encoding: .utf8)
     }
 }
