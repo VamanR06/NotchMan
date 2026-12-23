@@ -117,7 +117,9 @@ extension ChatApp {
             CommandItem(id: "claude.agent", title: "Start a Claude Code agent: “\(text)”",
                         subtitle: "In \(project) · asks before every edit and command", symbol: "terminal", kind: "Claude",
                         revealsApp: id, needsConfirm: true) { [weak self] in
-                self?.startAgent(text, in: folder)
+                // Said out loud rather than typed (the voice session sets this around the call).
+                let spoken = NotchSpeech.shared.speakNextChatReply
+                self?.startAgent(text, in: folder, mode: spoken ? ChatApp.spokenMode : .manual)
             },
         ]
     }
@@ -151,12 +153,12 @@ extension ChatApp {
         return trimmed.isEmpty ? "ChatGPT didn't answer." : trimmed
     }
 
-    func startAgent(_ prompt: String, in folder: String) {
+    func startAgent(_ prompt: String, in folder: String, mode: AgentMode) {
         showingOverview = true
         backToOverview()
         Task {
             do {
-                try await agentMonitor.dispatch(prompt: prompt, in: folder, mode: .manual)
+                try await agentMonitor.dispatch(prompt: prompt, in: folder, mode: mode)
                 context?.showTransient(NotchTransient(id: "agent", systemImage: "terminal", text: "Agent started", tint: .green))
             } catch {
                 context?.showTransient(NotchTransient(id: "agent", systemImage: "exclamationmark.triangle.fill",

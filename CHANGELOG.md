@@ -14,8 +14,9 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   (drafted and inserted like the rest), or type the question in (drafted, then Copy). Questions you add come back on
   the next Autofill of that job; ✕ on hover takes one out.
 - **Scott can start Claude Code sessions on this Mac.** "Clone my distance marker repo and start a Claude Code session"
-  clones it beside your other projects and starts the session there (it asks before each edit and command), instead of
+  clones it beside your other projects and starts the session there, instead of
   opening claude.ai/code in the browser. "Cloud code" is heard as Claude Code.
+  Sessions Scott starts, this way or with "start an agent to …", run in Auto mode: they stop only for risky actions.
 - **Talk to a Claude Code session by voice.** "Switch to bus-tracker", and what you say goes to that session, its answers
   read out, until "go back" (or ten minutes without a word to it). Say something else while it works and its answer is
   read out when it comes.

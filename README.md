@@ -174,7 +174,7 @@ What you said is transcribed on this Mac, then handled by the fastest thing that
 | "switch to bus tracker", then "run the tests", … then "go back" | Everything you say goes to that Claude Code session, and its answers are read out, until "go back" or ten minutes without a word to it. "Hey chat …", "open Spotify" and answers to a waiting request still work as usual. |
 | "stop bus tracker" ("stop it" once you've switched) | Interrupts what that session is doing; it stays open |
 | "ask Claude what's using port 3000" | Answered in the bar (read-only), and read out |
-| "start an agent to fix the failing tests" | A Claude Code agent in your latest project, which asks before every edit and command |
+| "start an agent to fix the failing tests" | A Claude Code agent in your latest project, in Auto mode: it works on its own and stops for risky actions |
 | "yes", "go ahead", "no", "approve bus tracker" | Answers the approval that's waiting. A bare "yes" never allows a risky command; name the project instead. |
 | anything else: "turn on dark mode", "open my resume", "pause the music" | [Jev](#intelligence-jev), if connected, gets 0.6 s to match it to one of NotchMan's own actions (check off a task, move a file, open a session or app); otherwise **Do it** |
 
