@@ -66,6 +66,10 @@ struct AssistantSession: Equatable {
 }
 
 extension ChatApp {
+    /// Sessions Scott starts work on their own, stopping only for risky actions: you're talking, not at the keyboard to
+    /// approve each step.
+    static let spokenMode = AgentMode.auto
+
     /// Starts the session a "Do it" reply asked for, and returns what to say.
     func startSession(_ session: AssistantSession, reply: String) async -> String {
         let name = (session.folder as NSString).lastPathComponent
@@ -73,7 +77,7 @@ extension ChatApp {
             return reply + " I couldn't start the session: there's no folder at \(name)."
         }
         do {
-            try await agentMonitor.dispatch(prompt: session.task, in: session.folder, mode: .manual)
+            try await agentMonitor.dispatch(prompt: session.task, in: session.folder, mode: Self.spokenMode)
             return reply.isEmpty ? "Started a Claude Code session in \(name)." : reply
         } catch {
             return "The session in \(name) didn't start: \(error.localizedDescription)"

@@ -74,12 +74,21 @@ public final class Transcriber {
         }
     }
 
+    /// Speech from across the room, brought up to the level of speech close by (never turned down).
+    nonisolated static func leveled(_ samples: [Float], target: Float = 0.06, most: Float = 12) -> [Float] {
+        let rms = VoiceCapture.rms(samples)
+        guard rms > 0.0005, rms < target else { return samples }
+        let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
+        let gain = min(target / rms, most, 0.95 / max(peak, 0.001))
+        return gain > 1 ? samples.map { $0 * gain } : samples
+    }
+
     /// Text for 16 kHz mono samples. Clips shorter than a quarter second come back empty.
     public func transcribe(_ samples: [Float]) async throws -> String {
         guard samples.count >= Int(VoiceCapture.sampleRate / 4) else { return "" }
         let manager = try await prepare()
         // The model wants at least a second; pad short clips with silence.
-        var padded = samples
+        var padded = Self.leveled(samples)
         let minimum = Int(VoiceCapture.sampleRate)
         if padded.count < minimum { padded += [Float](repeating: 0, count: minimum - padded.count) }
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)

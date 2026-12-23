@@ -14,8 +14,9 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   (drafted and inserted like the rest), or type the question in (drafted, then Copy). Questions you add come back on
   the next Autofill of that job; ✕ on hover takes one out.
 - **Scott can start Claude Code sessions on this Mac.** "Clone my distance marker repo and start a Claude Code session"
-  clones it beside your other projects and starts the session there (it asks before each edit and command), instead of
+  clones it beside your other projects and starts the session there, instead of
   opening claude.ai/code in the browser. "Cloud code" is heard as Claude Code.
+  Sessions Scott starts, this way or with "start an agent to …", run in Auto mode: they stop only for risky actions.
 - **Talk to a Claude Code session by voice.** "Switch to bus-tracker", and what you say goes to that session, its answers
   read out, until "go back" (or ten minutes without a word to it). Say something else while it works and its answer is
   read out when it comes.
@@ -28,6 +29,9 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   with the voice icon in its corner and ignoring more clicks. Closing swapped that app in just to fade it out, which is
   slow with a live terminal in it. The voice panel now fades out itself, and reopening goes straight back to it.
 - Do it finds `gh` and other Homebrew tools.
+- "Hey Scott" is heard far more often: right after you've said something else (it was only looked for at the start of a
+  phrase), when you're quiet or across the room, and when it's misheard ("Face got open Spotify").
+- Closing the voice panel while you're still talking no longer has the same words open it again.
 
 ## [1.8.1] — 2026-12-20
 
