@@ -13,6 +13,21 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - **Add a question the drafts missed (Jobs).** "+" beside Draft answers: pick another of the form's text boxes
   (drafted and inserted like the rest), or type the question in (drafted, then Copy). Questions you add come back on
   the next Autofill of that job; ✕ on hover takes one out.
+- **Scott can start Claude Code sessions on this Mac.** "Clone my distance marker repo and start a Claude Code session"
+  clones it beside your other projects and starts the session there (it asks before each edit and command), instead of
+  opening claude.ai/code in the browser. "Cloud code" is heard as Claude Code.
+- **Talk to a Claude Code session by voice.** "Switch to bus-tracker", and what you say goes to that session, its answers
+  read out, until "go back" (or ten minutes without a word to it). Say something else while it works and its answer is
+  read out when it comes.
+- **"Stop bus-tracker"** interrupts what that session is doing and leaves it open.
+- **Scott says when a session needs you**: "bus-tracker wants to push to git", "orbit is done", "bus-tracker looks stuck".
+  Never while you're talking or an answer is being read out. Settings → General → Voice → Say when a session needs you.
+
+### Fixed
+- Clicking away while Scott was working could leave the notch frozen on screen for seconds, showing the app underneath
+  with the voice icon in its corner and ignoring more clicks. Closing swapped that app in just to fade it out, which is
+  slow with a live terminal in it. The voice panel now fades out itself, and reopening goes straight back to it.
+- Do it finds `gh` and other Homebrew tools.
 
 ## [1.8.1] — 2026-12-20
 

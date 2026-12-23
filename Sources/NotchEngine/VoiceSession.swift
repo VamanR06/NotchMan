@@ -74,6 +74,10 @@ final class VoiceSession {
     /// Jev's reading of `text` among `actions`, or nil (not connected, unsure, too slow).
     @ObservationIgnored var jev: @MainActor (String, [CommandAction]) async -> (CommandInterpretation, CommandAction)? = VoiceSession.askJev
     @ObservationIgnored var present: (Presentation) -> Void = { _ in }
+    /// Your Claude Code sessions, and talking to or interrupting one.
+    @ObservationIgnored var sessions: () -> [SpokenSession] = { SpokenSessions.shared.list() }
+    @ObservationIgnored var askSession: @MainActor (String, String) async throws -> String = { try await SpokenSessions.shared.ask($0, $1) }
+    @ObservationIgnored var interruptSession: @MainActor (String) async throws -> Void = { try await SpokenSessions.shared.interrupt($0) }
     @ObservationIgnored var speak: (String) -> Void = { NotchSpeech.shared.say(reply: $0) }
     /// Reading a reply out while it streams in: start, then each finished sentence.
     @ObservationIgnored var beginSpeaking: () -> Void = { NotchSpeech.shared.beginReply() }
@@ -115,6 +119,7 @@ final class VoiceSession {
     static let jevBudget: TimeInterval = 0.6
 
     func startListening() {
+        letSessionAnswerLater()
         cancel()
         followUp = nil
         question = ""
@@ -162,8 +167,107 @@ final class VoiceSession {
         phase = .idle
     }
 
+    // MARK: Your sessions
+
+    /// The session you switched to: what you say goes there until "go back", or a while without a word to it.
+    var focused: SpokenSession? {
+        guard let focus, Date().timeIntervalSince(focus.last) < Self.focusLapse else { return nil }
+        return focus.session
+    }
+    private var focus: (session: SpokenSession, last: Date)?
+    static let focusLapse: TimeInterval = 600
+
+    /// A session's answer being waited for; `later` once you've moved on to something else.
+    private final class SessionWait { var later = false }
+    @ObservationIgnored private var sessionWait: SessionWait?
+
+    /// You're saying something new while a session still works on your last message: its answer is read out when it
+    /// comes, instead of being lost.
+    private func letSessionAnswerLater() {
+        defer { sessionWait = nil }
+        guard let wait = sessionWait, phase == .working else { return }
+        wait.later = true
+        task = nil
+    }
+
+    /// Handles `text` if it's about your sessions, or for the one you switched to.
+    private func handleSession(_ text: String, answersPending: Bool) -> Bool {
+        let all = sessions()
+        if let was = focused {
+            guard let now = all.first(where: { $0.id == was.id }) else {
+                focus = nil
+                // Not handed to anyone else: it was meant for that session.
+                tell("\(was.spoken) isn't there any more, so you're back with \(WakeWord.name).")
+                return true
+            }
+            focus = (now, Date())
+        } else {
+            focus = nil
+        }
+        switch SessionRouting.route(text, sessions: all, focused: focus?.session, answersPending: answersPending,
+                                    isApp: { self.findApp($0) != nil }) {
+        case nil:
+            return false
+        case .message(let message):
+            tell(message)
+        case .home:
+            focus = nil
+            badge("arrow.uturn.backward", "Back to \(WakeWord.name)")
+        case .focus(let session):
+            focus = (session, Date())
+            tell(session.phase == .needsYou ? "Talking to \(session.spoken). It's waiting for you." : "Talking to \(session.spoken).")
+            followUp = .conversation
+            onFollowUp()
+        case .stop(let session):
+            phase = .working
+            status = "Stopping \(session.spoken)"
+            present(.panel)
+            task = Task { [weak self] in
+                do {
+                    try await self?.interruptSession(session.id)
+                    guard !Task.isCancelled else { return }
+                    self?.badge("stop.fill", "Stopped \(session.spoken)")
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self?.phase = .failed(error.localizedDescription)
+                }
+            }
+        case .tell(let session, let message):
+            let wait = SessionWait()
+            sessionWait = wait
+            answer(rowID: Self.sessionRow, status: "\(session.spoken) is working") { [askSession] _ in
+                do {
+                    let reply = try await askSession(session.id, message)
+                    guard wait.later else { return reply }
+                    SpokenSessions.shared.announce(SpokenUpdate(kind: .reply, sessionID: session.id, who: session.spoken,
+                                                                line: "\(session.spoken) says: \(SpokenText.summary(reply, sentences: 4))"))
+                } catch where !wait.later {
+                    throw error
+                } catch {
+                    guard !(error is CancellationError) else { throw error }
+                    SpokenSessions.shared.announce(SpokenUpdate(kind: .reply, sessionID: session.id, who: session.spoken,
+                                                                line: error.localizedDescription))
+                }
+                throw CancellationError()
+            }
+        }
+        return true
+    }
+
+    /// Not a row: what a session you're talking to answers.
+    private static let sessionRow = "session"
+
+    /// A sentence back, on screen and out loud.
+    private func tell(_ message: String) {
+        reply = message
+        phase = .answered
+        present(.panel)
+        speak(message)
+    }
+
     /// What you said, transcribed: run it.
     func handle(_ text: String) {
+        letSessionAnswerLater()
         heard = text
         live = ""
         status = ""
@@ -175,6 +279,7 @@ final class VoiceSession {
         resultSymbol = nil
         proposal = nil
         let pending = pending()
+        if handleSession(text, answersPending: !pending.isEmpty) { return }
         switch VoiceRouting.route(text, pending: pending) {
         case .message(let message):
             badge("mic.slash", message, duration: 2.5)
@@ -308,68 +413,7 @@ final class VoiceSession {
             return badge("questionmark", "Nothing can do that")
         }
         if let produce = item.answer {
-            phase = .working
-            status = rowID == VoiceRouting.doItRow ? "Thinking" : ""
-            present(.panel)
-            let showsStatus = rowID == VoiceRouting.doItRow
-            NotchSpeech.shared.voiceTaskRunning = true
-            task = Task { [weak self] in
-                defer { NotchSpeech.shared.voiceTaskRunning = false }
-                do {
-                    let text = try await produce { partial in
-                        guard let self else { return }
-                        let step = ToolStep.decode(partial)
-                        if !showsStatus || step.isReply {
-                            // The reply as it's written: shown, and read out a sentence at a time.
-                            self.reply = step.title
-                            self.feedSpeech(step.title, final: false)
-                        } else {
-                            self.status = step.title
-                            if step.index > 0, !self.steps.contains(where: { $0.index == step.index }) {
-                                self.steps.append(step)
-                            }
-                        }
-                    }
-                    guard !Task.isCancelled, let self else { return }
-                    self.reply = text
-                    self.phase = .answered
-                    // It handed off to a chat tab (a ChatGPT conversation): that's on screen now.
-                    if text.hasPrefix("Opened “") || text == "Asked ChatGPT." {
-                        self.present(.reveal("chat"))
-                        return
-                    }
-                    let wasHidden = self.inBackground
-                    if self.inBackground {
-                        // Out of sight: a short badge, and the reply read out; opening the notch shows it all.
-                        self.inBackground = false
-                        self.unseenResult = true
-                        let short = SpokenText.summary(text, sentences: 1)
-                        self.present(.badge(NotchTransient(id: "voice", systemImage: "checkmark.circle.fill",
-                                                           text: short.count > 42 ? String(short.prefix(40)) + "…" : short,
-                                                           tint: .green, duration: 4)))
-                        self.phase = .answered
-                    }
-                    if self.speaks {
-                        // Already reading it out as it came: just the rest. Else all of it now.
-                        if self.streamed.total > 0, !wasHidden { self.feedSpeech(text, final: true) } else { self.speak(text) }
-                    }
-                    // Once it's said it, listen a moment for you to answer its question or carry on.
-                    if !wasHidden {
-                        self.followUp = rowID == VoiceRouting.doItRow && Self.asks(text) ? .doIt : .conversation
-                        self.onFollowUp()
-                    }
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    self?.phase = .failed(error.localizedDescription)
-                    if self?.inBackground == true {
-                        self?.inBackground = false
-                        self?.unseenResult = true
-                        self?.present(.badge(NotchTransient(id: "voice", systemImage: "exclamationmark.triangle.fill",
-                                                            text: "Couldn't do that", tint: .orange, duration: 3)))
-                    }
-                }
-            }
-            return
+            return answer(rowID: rowID, status: rowID == VoiceRouting.doItRow ? "Thinking" : "", produce)
         }
         // Sent somewhere else (a ChatGPT chat, a new agent): its reply is read out there when it lands.
         NotchSpeech.shared.speakNextChatReply = true
@@ -377,6 +421,74 @@ final class VoiceSession {
         NotchSpeech.shared.speakNextChatReply = false
         phase = .idle
         if let app = item.revealsApp { present(.reveal(app)) } else { badge(item.symbol, item.title) }
+    }
+
+    /// Works on an answer in the panel, then shows it and reads it out.
+    private func answer(rowID: String, status: String,
+                        _ produce: @escaping @MainActor (@escaping @MainActor (String) -> Void) async throws -> String) {
+        phase = .working
+        self.status = status
+        present(.panel)
+        let showsStatus = rowID == VoiceRouting.doItRow
+        // A chat it starts has its reply read out; a session's answer has nothing to do with chats.
+        let startsChats = rowID != Self.sessionRow
+        if startsChats { NotchSpeech.shared.voiceTaskRunning = true }
+        task = Task { [weak self] in
+            defer { if startsChats { NotchSpeech.shared.voiceTaskRunning = false } }
+            do {
+                let text = try await produce { partial in
+                    guard let self else { return }
+                    let step = ToolStep.decode(partial)
+                    if !showsStatus || step.isReply {
+                        // The reply as it's written: shown, and read out a sentence at a time.
+                        self.reply = step.title
+                        self.feedSpeech(step.title, final: false)
+                    } else {
+                        self.status = step.title
+                        if step.index > 0, !self.steps.contains(where: { $0.index == step.index }) {
+                            self.steps.append(step)
+                        }
+                    }
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.reply = text
+                self.phase = .answered
+                // It handed off to a chat tab (a ChatGPT conversation): that's on screen now.
+                if startsChats, text.hasPrefix("Opened “") || text == "Asked ChatGPT." {
+                    self.present(.reveal("chat"))
+                    return
+                }
+                let wasHidden = self.inBackground
+                if self.inBackground {
+                    // Out of sight: a short badge, and the reply read out; opening the notch shows it all.
+                    self.inBackground = false
+                    self.unseenResult = true
+                    let short = SpokenText.summary(text, sentences: 1)
+                    self.present(.badge(NotchTransient(id: "voice", systemImage: "checkmark.circle.fill",
+                                                       text: short.count > 42 ? String(short.prefix(40)) + "…" : short,
+                                                       tint: .green, duration: 4)))
+                    self.phase = .answered
+                }
+                if self.speaks {
+                    // Already reading it out as it came: just the rest. Else all of it now.
+                    if self.streamed.total > 0, !wasHidden { self.feedSpeech(text, final: true) } else { self.speak(text) }
+                }
+                // Once it's said it, listen a moment for you to answer its question or carry on.
+                if !wasHidden {
+                    self.followUp = rowID == VoiceRouting.doItRow && Self.asks(text) ? .doIt : .conversation
+                    self.onFollowUp()
+                }
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                self?.phase = .failed(error.localizedDescription)
+                if self?.inBackground == true {
+                    self?.inBackground = false
+                    self?.unseenResult = true
+                    self?.present(.badge(NotchTransient(id: "voice", systemImage: "exclamationmark.triangle.fill",
+                                                        text: "Couldn't do that", tint: .orange, duration: 3)))
+                }
+            }
+        }
     }
 
     private func badge(_ symbol: String, _ text: String, tint: Color = .white, duration: TimeInterval = 1.6) {

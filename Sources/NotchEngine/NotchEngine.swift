@@ -54,6 +54,8 @@ public final class NotchEngine {
     /// The drag pasteboard's change count when the mouse button went down; a change means a new drag.
     private var dragChangeCount = 0
     private var mouseWasDown = false
+    /// What happened in your sessions, said when it's quiet.
+    private let updates = SpokenUpdates()
 
     /// Prompts from outside the apps (notch-app authoring), listed in Settings → Prompts after the apps' own.
     public var extraPrompts: [EditablePrompt] = []
@@ -84,6 +86,25 @@ public final class NotchEngine {
         NotchSpeech.shared.speak = { text in if Speaker.isEnabled { Speaker.shared.speak(text) } }
         NotchSpeech.shared.begin = { if Speaker.isEnabled { Speaker.shared.begin() } }
         NotchSpeech.shared.add = { text in if Speaker.isEnabled { Speaker.shared.enqueue(text) } }
+        updates.isBusy = { [weak self] kind in
+            guard let self else { return true }
+            if Speaker.shared.isSpeaking || self.capture.isRecording || self.hold.isDown || self.utteranceOpen { return true }
+            switch self.voice.phase {
+            case .listening, .transcribing: return true
+            // An answer is on its way; only something that's waiting on you is worth saying meanwhile.
+            case .working: return kind != .asks
+            default: return false
+            }
+        }
+        updates.say = { Speaker.shared.speak($0) }
+        SpokenSessions.shared.announce = { [weak self] update in
+            guard let self, VoiceSettings.isEnabled, Speaker.isEnabled, Transcriber.isDownloaded else { return }
+            if update.kind != .reply {
+                guard SpokenSessions.saysUpdates else { return }
+                if update.kind == .done, self.voice.focused?.id == update.sessionID { return }
+            }
+            self.updates.add(update)
+        }
         hotKey?.update()
         MainThreadWatchdog.shared.start()
         huds = SystemHUDs { [weak self] transient in self?.showTransient(transient) }
@@ -323,6 +344,7 @@ public final class NotchEngine {
         model.onClosed = { [weak self] in self?.voiceNotchClosed() }
         // A spoken answer stays on screen; a click elsewhere only stops it talking.
         model.voiceHasResult = { [weak self] in self?.voice.hasResult ?? false }
+        model.opensOnVoice = { [weak self] in self?.voice.showsOnReopen ?? false }
         model.onVoiceClickedOutside = { [weak self] in self?.quietVoice() }
         model.voiceIsTalking = { [weak self] in
             guard let self else { return false }
@@ -802,7 +824,7 @@ public final class NotchEngine {
     /// Opening the notch while a spoken request works out of sight (or finished there, unseen) shows its panel:
     /// what it's doing, or what it found.
     private func reopenVoiceIfNeeded(on model: NotchViewModel) {
-        guard voice.showsOnReopen, !model.isVoiceShown else { return }
+        guard voice.showsOnReopen else { return }
         voiceModel = model
         model.hideTransient()
         voice.cameBack()
@@ -1126,7 +1148,7 @@ public final class NotchEngine {
         let offered = commands(for: "")
         var names = offered.items.map(\.title)
         names += offered.items.compactMap { $0.subtitle?.components(separatedBy: " · ").first }
-        names += ["ChatGPT", "NotchMan", "Claude"] + VoiceRouting.chatGPTTopics + InstalledApps.shared.apps.map(\.name)
+        names += ["ChatGPT", "NotchMan", "Claude", "Claude Code"] + VoiceRouting.chatGPTTopics + InstalledApps.shared.apps.map(\.name)
         return Array(Set(names.filter { !$0.contains(" ") || $0.count <= 24 }))
     }
 

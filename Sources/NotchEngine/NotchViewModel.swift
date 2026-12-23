@@ -37,6 +37,12 @@ final class NotchViewModel {
     var isCommandBarShown = false
     /// The voice panel (what you said, and the reply) is showing over the app.
     var isVoiceShown = false
+    /// It's closing (or closed) from the voice panel, so that stays what fades out. Switching to the app underneath on
+    /// the way out would build and lay it out just to throw it away; with a live terminal in it that froze the notch,
+    /// still on screen, for seconds.
+    private var closedOnVoice = false
+    /// The open notch's content is the voice panel, rather than an app.
+    var showsVoicePanel: Bool { isVoiceShown || closedOnVoice }
     /// The hotkey opened the notch for the bar, so closing the bar closes the notch too.
     @ObservationIgnored var barOpenedNotch = false
 
@@ -279,7 +285,7 @@ final class NotchViewModel {
     static let maxVoiceHeight: CGFloat = 420
 
     var expandedSize: CGSize {
-        if isVoiceShown {
+        if showsVoicePanel {
             return CGSize(width: Self.voiceSize.width,
                           height: geometry.notchSize.height + voiceContentHeight + expandedBottomPadding)
         }
@@ -416,6 +422,8 @@ final class NotchViewModel {
     /// click or move the mouse.
     var voiceStaysOpen: Bool { state == .expanded && isVoiceShown && voiceHasResult() }
     @ObservationIgnored var voiceHasResult: () -> Bool = { false }
+    /// A spoken request is working out of sight (or finished unseen): opening shows it, not the app.
+    @ObservationIgnored var opensOnVoice: () -> Bool = { false }
     /// Reading the answer out, or listening for a follow-up.
     @ObservationIgnored var voiceIsTalking: () -> Bool = { false }
     @ObservationIgnored var onVoiceClickedOutside: () -> Void = {}
@@ -496,6 +504,9 @@ final class NotchViewModel {
         pendingCollapse = nil
         let opening = state == .collapsed
         if opening {
+            // Decided before it opens, so the app underneath isn't built only to be covered.
+            if opensOnVoice() { isVoiceShown = true }
+            closedOnVoice = false
             frozenRecents = recentAppIDs
             shapeAnimation = NotchStyle.open
         }
@@ -533,6 +544,7 @@ final class NotchViewModel {
         selectionGraceRect = nil
         isLauncherOpen = false
         isCommandBarShown = false
+        if state == .expanded { closedOnVoice = isVoiceShown }
         isVoiceShown = false
         barOpenedNotch = false
         openingChoice?.cancel()

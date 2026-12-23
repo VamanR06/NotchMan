@@ -55,7 +55,7 @@ struct VoicePanel: View {
             HStack(spacing: 10) {
                 Waveform(level: session.phase == .listening ? session.level() : 0.06,
                          tint: session.phase == .listening ? .accentColor : .white.opacity(0.5))
-                Text(session.phase == .listening ? "Listening" : "Got it")
+                Text(session.phase == .listening ? session.focused.map { "To \($0.spoken)" } ?? "Listening" : "Got it")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(session.phase == .listening ? NotchStyle.accent(for: "voice") : .white.opacity(0.5))
                     .textCase(.uppercase)
@@ -73,7 +73,7 @@ struct VoicePanel: View {
         switch session.followUp {
         case .doIt, .chat: "Your answer…"
         case .conversation: "Anything else?"
-        case nil: "Go ahead…"
+        case nil: session.focused == nil ? "Go ahead…" : "Go ahead, or “go back”…"
         }
     }
 

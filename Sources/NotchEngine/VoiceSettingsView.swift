@@ -9,6 +9,7 @@ struct VoiceSettingsSection: View {
     @AppStorage(Speaker.enabledKey) private var speakReplies = true
     @AppStorage(Speaker.voiceKey) private var speechVoice = ""
     @AppStorage(Speaker.engineKey) private var speechEngine = "kokoro"
+    @AppStorage(SpokenSessions.updatesKey) private var saysUpdates = true
     @AppStorage(KokoroVoice.voiceKey) private var kokoroVoice = "af_heart"
     private let kokoro = KokoroVoice.shared
     /// `MacAssistant.modelKey` in the Agents app.
@@ -53,6 +54,10 @@ struct VoiceSettingsSection: View {
                 Text("Says the first sentence or two of the answer to something you said.")
             }
             if speakReplies {
+                Toggle(isOn: $saysUpdates) {
+                    Text("Say when a session needs you")
+                    Text("“bus-tracker wants to push to git.” Also when a Claude Code session finishes a longer turn or looks stuck. Never while you're talking.")
+                }
                 if KokoroVoice.isSupported {
                     Picker(selection: $speechEngine) {
                         Text("Kokoro (natural)").tag("kokoro")

@@ -77,6 +77,8 @@ struct TranscriptParser: Sendable {
     private(set) var todosFromPlan = false
     /// The last prompt you took back with Esc before Claude answered.
     private(set) var withdrawnPrompt: String?
+    /// The last turn ended because you interrupted it.
+    private(set) var wasInterrupted = false
     /// The plan file Claude is writing in plan mode (`~/.claude/plans/…md`), from Claude Code's plan-mode notice or
     /// Claude writing it.
     private(set) var planFile: String?
@@ -105,6 +107,12 @@ struct TranscriptParser: Sendable {
         let type = line["type"] as? String
         if type == "ai-title", let aiTitle = line["aiTitle"] as? String, !aiTitle.isEmpty {
             title = aiTitle
+            return
+        }
+        // Esc before Claude wrote anything: the prompt goes back to the input box, and only this line says so.
+        if type == "last-prompt" {
+            if line["rewound"] as? Bool == true, let cut = line["cutUuid"] as? String,
+               entries.last?.id.hasPrefix(cut) == true { interrupted() }
             return
         }
         if type == "system" {
@@ -158,6 +166,7 @@ struct TranscriptParser: Sendable {
                 if let prompt = Self.prompt(text) {
                     append(id: uuid, time: time, .prompt(prompt))
                     turnOpen = true
+                    wasInterrupted = false
                     clearFinishedTodos()
                 }
             }
@@ -177,6 +186,7 @@ struct TranscriptParser: Sendable {
                 } else if let prompt = Self.prompt(text) {
                     append(id: id, time: time, .prompt(prompt))
                     turnOpen = true
+                    wasInterrupted = false
                     clearFinishedTodos()
                 }
             case "tool_use":
@@ -285,6 +295,7 @@ struct TranscriptParser: Sendable {
     /// Code — so it leaves the conversation here too.
     private mutating func interrupted() {
         turnOpen = false
+        wasInterrupted = true
         if case .prompt(let text)? = entries.last?.kind {
             withdrawnPrompt = text
             entries.removeLast()

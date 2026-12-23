@@ -61,7 +61,7 @@ struct NotchRootView: View {
 
     /// The color of whatever is on screen: the selected app's, or the voice's while you talk.
     private var accent: Color {
-        if model.isVoiceShown { return NotchStyle.accent(for: "voice") }
+        if model.showsVoicePanel { return NotchStyle.accent(for: "voice") }
         return model.selectedApp?.accentColor ?? NotchStyle.accent(for: model.selectedAppID)
     }
 
@@ -131,7 +131,7 @@ struct NotchRootView: View {
     private var expandedContent: some View {
         VStack(spacing: 0) {
             topRow
-            if model.isVoiceShown {
+            if model.showsVoicePanel {
                 VoicePanel(session: voice, capture: capture, close: closeVoice)
                     .transition(.opacity)
             } else {
@@ -152,7 +152,7 @@ struct NotchRootView: View {
                 // Just two controls: the dock already says which app this is, and "keep open" lives in the menu
                 // (a pin shows here only while it's on, to turn it off).
                 HStack(spacing: 4) {
-                    if voice.hasResult && !model.isVoiceShown {
+                    if voice.hasResult && !model.showsVoicePanel {
                         VoiceChip(working: voice.phase == .working, action: showVoice)
                     }
                     if model.isPinned { PinButton(model: model) }
