@@ -74,6 +74,17 @@ public extension NotchMessage {
     /// service instead of its home page — e.g. a ChatGPT project, so the chat is saved in that project.
     static let chatPromptName = "chat.prompt"
 
+    /// Sent back by the Chat app to the app a `chatPrompt` named in `linkTo`, once that prompt's new chat has a
+    /// conversation link (you sent it). Payload: `ref` (as given), `service`, `url`.
+    static let chatLinkedName = "chat.linked"
+
+    /// Handled by the Chat app: open the conversation at `url` on `service` in the notch.
+    static let chatOpenName = "chat.open"
+
+    static func chatOpen(_ url: String, service: String = "chatgpt") -> NotchMessage {
+        NotchMessage(name: chatOpenName, payload: ["url": url, "service": service])
+    }
+
     /// Handled by Tasks ("tasks") and Calendar ("calendar"): create what a quick-add line described. Sent with
     /// `reveal: false`; the app confirms with a transient.
     /// Handled by Today ("today"): put the cursor in its quick-add field.
@@ -98,10 +109,13 @@ public extension NotchMessage {
                         duration: payload["duration"].flatMap(Double.init))
     }
 
+    /// `linkTo`: the app (and its reference, e.g. a job) to tell the new chat's link with `chatLinked`.
     static func chatPrompt(_ text: String, service: String = "chatgpt", url: String? = nil, submit: Bool = false,
-                           here: Bool = false) -> NotchMessage {
+                           here: Bool = false, linkTo: (app: String, ref: String)? = nil) -> NotchMessage {
         var payload = ["text": text, "service": service]
         payload["url"] = url
+        payload["linkApp"] = linkTo?.app
+        payload["linkRef"] = linkTo?.ref
         if submit { payload["submit"] = "1" }
         if here { payload["here"] = "1" }
         return NotchMessage(name: chatPromptName, payload: payload)

@@ -176,6 +176,8 @@ struct AutofillReport: Equatable {
     var workExperience: String?
     /// Open-ended questions that can be drafted.
     var draftable: [DraftItem] = []
+    /// The form's other text fields, which you can add as open questions when the drafts missed one.
+    var addable: [DraftItem] = []
 
     var summary: String {
         if let problem { return problem }
@@ -217,7 +219,18 @@ struct AutofillReport: Equatable {
         var seen = Set<String>()
         report.draftable = plans.filter { $0.isDraftable && seen.insert($0.key).inserted }
             .map { DraftItem(key: $0.key, label: $0.label, required: $0.required) }
+        report.addable = plans.filter { $0.isAddable && seen.insert($0.key).inserted }
+            .map { DraftItem(key: $0.key, label: $0.label, required: $0.required) }
         return report
+    }
+}
+
+extension FieldPlan {
+    /// A text field the drafts missed that you can add as an open question yourself: any text box Autofill left
+    /// empty (optional ones are skipped, and some questions read as facts), and any multi-line box.
+    var isAddable: Bool {
+        guard !isDraftable, !label.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        return kind == "textarea" || (kind == "text" && status != "resolved")
     }
 }
 

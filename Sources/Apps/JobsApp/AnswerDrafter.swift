@@ -17,8 +17,14 @@ struct DraftItem: Equatable, Identifiable, Sendable {
     var inserted = false
     /// Your pointers for this answer ("use the rover project, under 100 words"), sent with the question.
     var note = ""
+    /// Added by you (the drafts missed it), so it can be taken out again.
+    var added = false
 
     var id: String { key }
+
+    /// A question you typed in yourself, with no field on the page behind it: Copy, no Insert.
+    var isTyped: Bool { key.hasPrefix(Self.typedPrefix) }
+    static let typedPrefix = "typed:"
 }
 
 /// How long Ollama keeps the model in memory after a draft (sent as `keep_alive`).

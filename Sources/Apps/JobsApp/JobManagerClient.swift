@@ -213,6 +213,12 @@ final class JobManagerClient {
         _ = try await authorized("PATCH", "api/jobs/\(jobID)", json: [field: id.map { $0 as Any } ?? NSNull()], accept: [200])
     }
 
+    /// Links a chat (a ChatGPT chat about the job's fit, tailoring, …) to the job, so it opens from the job later.
+    /// Linking the same chat again only renames it.
+    func linkChat(url: String, title: String, jobID: Int) async throws {
+        _ = try await authorized("POST", "api/jobs/\(jobID)/chats", json: ["url": url, "title": title], accept: [200, 201])
+    }
+
     /// Removes a status event (undo).
     func deleteEvent(_ id: Int) async throws {
         _ = try await authorized("DELETE", "api/events/\(id)", json: nil, accept: [200, 204])
