@@ -15,6 +15,9 @@ final class MacAssistant {
     var waitingIDs: Set<String> = []
     /// You asked for a Claude Code session in this conversation (see `AssistantSession.asked`).
     var wantsSession = false
+    /// What was asked, and the repos on this Mac: a clone of one you have is refused unless you asked for it.
+    var request = ""
+    var projects: [LocalProject] = []
 
     static let gatePath = "/assistant-gate"
     /// What Do it replies when a request is ChatGPT's (see the prompt).
@@ -48,9 +51,10 @@ final class MacAssistant {
 
     static func arguments(request: String, frontmostApp: String?, session: (id: String, resumes: Bool), model: String,
                           token: String, port: UInt16 = HookServer.port, screen: String = "",
-                          projects: String = NSHomeDirectory()) -> [String] {
+                          projects: String = NSHomeDirectory(), local: [LocalProject] = []) -> [String] {
         var arguments = ["-p", prompt.render(["app": frontmostApp.map { "The user is in \($0)." } ?? "", "request": request,
-                                              "screen": screen, "projects": projects]),
+                                              "screen": screen, "projects": projects,
+                                              "local": LocalProject.list(local)]),
                          "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                          "--model", model, "--max-turns", "12",
                          // Only the built-in tools it uses, and none of your skills or slash commands (they slow its
@@ -155,7 +159,8 @@ final class MacAssistant {
                        .init("app", "\"The user is in Safari.\" (empty when unknown)", required: false),
                        .init("screen", "how to see the user's screen (a screenshot already taken, or the command)",
                              required: false),
-                       .init("projects", "the folder you keep your projects in", required: false)],
+                       .init("projects", "the folder new clones go in", required: false),
+                       .init("local", "the repos already on this Mac, one \"name: path\" a line", required: false)],
         defaultText: """
             You're NotchMan's assistant, acting on the user's Mac for a request typed or spoken into the notch. Do it \
             with the Bash tool: prefer `open` (apps, files, URLs), `osascript` (AppleScript for apps and System \
@@ -165,9 +170,12 @@ final class MacAssistant {
             or ChatGPT's memory of them), don't search for it: reply with exactly HANDOFF_CHATGPT and nothing else. \
             Commands and changes may need the user's approval; if one is \
             denied, don't retry it another way. You can't edit files. If it's a question, just answer it.
-            The user's code lives on this Mac, in {projects}. Clone repos there with `gh repo clone owner/name \
-            {projects}/name` (`gh repo list` finds theirs; a spoken name may be spelled as one word); if it's already \
-            there, use that copy. "Claude Code" is often misheard as "cloud code": a session means Claude Code on \
+            These projects are already on this Mac (name: path); the ones the user works in most come first:
+            {local}
+            When they name one, work in that folder. A spoken name may be spelled as one word or misheard, so match it \
+            loosely. Never clone a project that's listed. "Make a session in" a project means its folder here. Only \
+            when it isn't listed, clone it with `gh repo clone owner/name {projects}/name` (`gh repo list` finds \
+            theirs). "Claude Code" is often misheard as "cloud code": a session means Claude Code on \
             this Mac, never claude.ai/code in the browser, unless they say web or browser. To start one, don't run \
             `claude` yourself: get the folder ready, then end your reply with this on a line of its own, and \
             NotchMan starts it: START_SESSION {"folder":"/full/path","task":"what they want done there, or empty"}
@@ -246,9 +254,15 @@ extension ChatApp {
                 + "\(ScreenLook.command(display: ScreenLook.cursorDisplayNumber(), to: URL(fileURLWithPath: file)).joined(separator: " "))` "
                 + "then Read \(file). Don't ask the user to read or paste what's on their screen."
         }
+        let folders = agentMonitor.agents.map { ClaudeAgentsMonitor.projectFolder($0.cwd) } + agentMonitor.startedFolders
+        let local = await Task.detached(priority: .userInitiated) { LocalProject.find(sessions: folders) }.value
+        // A follow-up ("yes, clone it") still counts what you asked before it.
+        macAssistant.request = session.resumes ? macAssistant.request + " " + request : request
+        macAssistant.projects = local
         let arguments = MacAssistant.arguments(request: request, frontmostApp: front, session: session,
                                                model: MacAssistant.model, token: HookServer.shared.token, screen: screen,
-                                               projects: AssistantSession.projectsFolder(agentMonitor.recentFolders))
+                                               projects: AssistantSession.projectsFolder(agentMonitor.recentFolders),
+                                               local: local)
         defer {
             clearAssistantWaits()
             ScreenLook.clean()
@@ -302,6 +316,11 @@ extension ChatApp {
         guard let request = ApprovalRequest.decode(body) else { return .empty }
         guard request.sessionID == macAssistant.sessionID else {
             return .json(MacAssistant.gateOutput(allow: false, reason: "Not a NotchMan request."))
+        }
+        if request.toolName == "Bash",
+           let here = LocalProject.alreadyHere(request.summary, request: macAssistant.request, projects: macAssistant.projects) {
+            return .json(MacAssistant.gateOutput(allow: false, reason: "\(here.name) is already on this Mac, at \(here.path). "
+                + "Use that folder; don't clone it anywhere."))
         }
         let key = MacAssistant.alwaysKey(tool: request.toolName, summary: request.summary)
         if (request.toolName == "Bash" && (MacAssistant.runsWithoutAsking(request.summary)
