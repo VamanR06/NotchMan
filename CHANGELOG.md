@@ -10,6 +10,8 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - **Job chats stay with the job (Jobs).** A ChatGPT chat started from a job's ✨ prompt (fit, tailoring) is linked
   to that job in JobManager once you send it, named after the prompt. The ✨ menu on the job, its right-click menu
   and the This Page card list the job's chats and open them in the notch. Needs JobManager 0.33.0.
+- **✨ on the This Page card (Jobs).** The job open in your browser has the same ✨ menu as its row in the list: ask
+  ChatGPT with your prompts, or open the job's chats.
 - **Add a question the drafts missed (Jobs).** "+" beside Draft answers: pick another of the form's text boxes
   (drafted and inserted like the rest), or type the question in (drafted, then Copy). Questions you add come back on
   the next Autofill of that job; ✕ on hover takes one out.
@@ -25,6 +27,8 @@ finished each milestone; their `Info.plist` still says 0.1.0.
   Never while you're talking or an answer is being read out. Settings → General → Voice → Say when a session needs you.
 
 ### Fixed
+- Right-click submenus (a job's Set Status, a task's or event's Reschedule, Ask ChatGPT…) no longer vanish as you move
+  the pointer onto them.
 - Clicking away while Scott was working could leave the notch frozen on screen for seconds, showing the app underneath
   with the voice icon in its corner and ignoring more clicks. Closing swapped that app in just to fade it out, which is
   slow with a live terminal in it. The voice panel now fades out itself, and reopening goes straight back to it.

@@ -252,7 +252,7 @@ private struct ChatThreadRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .onRowHover($hovering)
         .help(thread.displayTitle)
         .contextMenu {
             Button("Open") { app.open(thread) }

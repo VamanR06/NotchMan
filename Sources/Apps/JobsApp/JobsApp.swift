@@ -83,7 +83,8 @@ public final class JobsApp: NotchApp {
         timers.append(Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
-                self?.now = Date()
+                // A tick redraws the rows, which would close an open row menu's submenu; the next one catches up.
+                if !MenuTracking.shared.isOpen { self?.now = Date() }
             }
         })
     }

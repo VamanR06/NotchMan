@@ -377,7 +377,7 @@ private struct EventRow: View {
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .opacity(isPast ? 0.45 : 1)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onRowHover($hovering)
         .onTapGesture(perform: open)
         .contextMenu {
             if item.canEdit && item.eventID != nil {
