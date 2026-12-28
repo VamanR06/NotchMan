@@ -94,16 +94,8 @@ struct ThisPageCard: View {
             Spacer(minLength: 6)
             document(.resume, linked: match.info.resume != nil, file: match.resumeFile)
             document(.cover_letter, linked: match.info.cover_letter != nil, file: match.coverLetterFile)
-            if let job = app.board.all.first(where: { $0.id == match.job.id }), !job.chats.isEmpty {
-                Menu { ChatItems(app: app, job: job) } label: {
-                    Image(systemName: "bubble.left.and.text.bubble.right")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("This job's chats")
+            if let job = app.board.all.first(where: { $0.id == match.job.id }), AskMenu.shows(for: job, app: app) {
+                AskMenu(app: app, job: job)
             }
             DocumentsMenu(app: app, resume: match.info.resume?.id, coverLetter: match.info.cover_letter?.id)
             autofill
@@ -977,7 +969,7 @@ private struct JobRow: View {
         .padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onRowHover($hovering)
         .onTapGesture { app.open(job) }
         .help("Open in JobManager")
         .opacity(app.updating.contains(job.id) ? 0.5 : 1)

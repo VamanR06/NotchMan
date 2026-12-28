@@ -204,7 +204,7 @@ private struct TaskRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onRowHover($hovering)
         .onTapGesture {
             // ⇧-click selects a range, ⌘-click (or any click while picking) toggles; otherwise open it.
             let flags = NSEvent.modifierFlags

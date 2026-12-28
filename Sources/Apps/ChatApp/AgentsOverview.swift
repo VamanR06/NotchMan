@@ -402,7 +402,7 @@ private struct ProjectRow: View {
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(.blue, lineWidth: targeted ? 1.5 : 0))
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onRowHover($hovering)
         .onTapGesture {
             withAnimation(.easeOut(duration: 0.15)) { app.projectExpansion[project.id] = !expanded }
         }
@@ -821,7 +821,7 @@ private struct AgentRow: View {
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onRowHover($hovering)
         .onTapGesture { app.open(agent) }
         .draggable(agent.id) {
             Label(agent.name, systemImage: "sparkle")
