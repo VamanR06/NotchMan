@@ -8,14 +8,11 @@ cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:$PATH"
 
 check() {
-    local missing=0 published
-    published="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+    local missing=0 zips
+    zips="$(gh api 'repos/{owner}/{repo}/releases?per_page=100' --paginate \
+        --jq '.[] | select(.draft | not) | .tag_name as $t | .assets[] | select(.state == "uploaded" and .name == "NotchMan-\($t).zip") | $t')"
     for tag in $(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | sort -V); do
-        if ! grep -qx -- "$tag" <<< "$published"; then
-            echo "$tag: no release"; missing=1
-        elif ! gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name' | grep -qx -- "NotchMan-$tag.zip"; then
-            echo "$tag: no NotchMan-$tag.zip"; missing=1
-        fi
+        grep -qx -- "$tag" <<< "$zips" || { echo "$tag: no release with NotchMan-$tag.zip"; missing=1; }
     done
     [[ $missing == 0 ]] && echo "Every version tag has a release with its zip."
     return $missing
