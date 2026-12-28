@@ -644,11 +644,11 @@ git checkout v0.5.0      # build an older version
 
 To cut a release:
 
-1. Add a section to `CHANGELOG.md`, bump the version in `Support/Info.plist`, and commit.
-2. Tag and push: `git tag -a vX.Y.Z -m "NotchMan X.Y.Z — summary"` and `git push origin main vX.Y.Z`.
-3. `make zip` builds a universal, ad-hoc-signed `build/NotchMan-vX.Y.Z.zip`.
-4. `gh release create vX.Y.Z build/NotchMan-vX.Y.Z.zip --title "NotchMan vX.Y.Z — summary" --notes "…"`,
-   with that version's changelog section as the notes.
+1. Add a section to `CHANGELOG.md`, bump the version in `Support/Info.plist`, commit, and get it onto `main`.
+2. `scripts/release.sh "summary"` builds the universal, ad-hoc-signed `NotchMan-vX.Y.Z.zip`, then tags and publishes
+   the GitHub release with the zip and that version's changelog section.
+
+`scripts/release.sh --check` lists any version tag whose release or zip is missing.
 
 ## License
 

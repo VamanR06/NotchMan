@@ -6,6 +6,8 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+## [1.9.0] — 2026-12-28
+
 ### Added
 - **Job chats stay with the job (Jobs).** A ChatGPT chat started from a job's ✨ prompt (fit, tailoring) is linked
   to that job in JobManager once you send it, named after the prompt. The ✨ menu on the job, its right-click menu
@@ -37,6 +39,12 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 - "Hey Scott" is heard far more often: right after you've said something else (it was only looked for at the start of a
   phrase), when you're quiet or across the room, and when it's misheard ("Face got open Spotify").
 - Closing the voice panel while you're still talking no longer has the same words open it again.
+
+## [1.8.2] — 2026-12-20
+
+### Fixed
+- Do it waits for your claude.ai connectors to connect before it starts, so Trello, Notion and the rest are there the
+  first time (about a second more at startup).
 
 ## [1.8.1] — 2026-12-20
 
