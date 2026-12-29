@@ -245,6 +245,12 @@ public final class NotchEngine {
 
     /// Creates, updates or removes notch windows to match the connected displays.
     private func rebuildNotches() {
+        rebuilding.run { [weak self] in self?.matchNotchesToDisplays() }
+    }
+
+    private let rebuilding = OneAtATime()
+
+    private func matchNotchesToDisplays() {
         let screens: [NSScreen]
         if showsOnAllDisplays {
             screens = NSScreen.screens

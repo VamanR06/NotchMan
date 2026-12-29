@@ -6,6 +6,10 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+### Fixed
+- Connecting or waking a second display could crash NotchMan when the selected app wasn't the first in the dock: the
+  new display's notch saved a setting while it was being made, which started making it again, without end.
+
 ## [1.9.1] — 2026-12-28
 
 ### Fixed

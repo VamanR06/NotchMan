@@ -201,11 +201,15 @@ final class NotchViewModel {
     /// The recents the dock shows while open: fixed when the notch opens, so icons don't move under the pointer.
     private var frozenRecents: [String]?
 
+    /// Taking on another display's app isn't you using it, and that display already saved it. Saving here would also
+    /// change settings while the engine is still making this notch.
+    @ObservationIgnored private var isAdopting = false
+
     private func noteUsed(_ appID: String) {
         recentAppIDs.removeAll { $0 == appID }
         recentAppIDs.insert(appID, at: 0)
         if recentAppIDs.count > 20 { recentAppIDs.removeLast(recentAppIDs.count - 20) }
-        UserDefaults.standard.set(recentAppIDs, forKey: Self.recentAppsKey)
+        if !isAdopting { UserDefaults.standard.set(recentAppIDs, forKey: Self.recentAppsKey) }
     }
 
     /// The apps in the dock row beside the notch, and whether the rest wait behind the All Apps button.
@@ -521,7 +525,11 @@ final class NotchViewModel {
     func adopt(selectedAppID: String, isPinned: Bool) {
         let handler = onSharedChange
         onSharedChange = nil
-        defer { onSharedChange = handler }
+        isAdopting = true
+        defer {
+            onSharedChange = handler
+            isAdopting = false
+        }
         if apps.contains(where: { $0.id == selectedAppID }) { self.selectedAppID = selectedAppID }
         self.isPinned = isPinned
     }
