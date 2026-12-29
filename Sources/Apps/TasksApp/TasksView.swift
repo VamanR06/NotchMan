@@ -204,7 +204,7 @@ private struct TaskRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onRowHover($hovering)
+        .onHover { hovering = $0 }
         .onTapGesture {
             // ⇧-click selects a range, ⌘-click (or any click while picking) toggles; otherwise open it.
             let flags = NSEvent.modifierFlags
@@ -217,7 +217,7 @@ private struct TaskRow: View {
             }
         }
         .help(app.isSelecting ? "Click to add or remove; ⇧-click for a range" : "Open in Notion · ⌘-click to select several")
-        .contextMenu {
+        .stableContextMenu {
             if isSelected && app.selectedIDs.count > 1 {
                 Menu("Reschedule \(app.selectedIDs.count) Tasks") {
                     ForEach(TaskDueOption.allCases) { option in
