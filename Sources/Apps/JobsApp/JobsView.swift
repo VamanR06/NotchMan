@@ -421,7 +421,7 @@ private struct UnlinkedPageRow: View {
                 Text(app.unlinkedPage?.url.host() ?? "").font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
             Spacer()
-            Menu("Link…") {
+            StableMenu {
                 let candidates = app.linkCandidates
                 ForEach(candidates.prefix(12)) { job in
                     Button("\(job.company) — \(job.title)") { app.link(job) }
@@ -433,9 +433,13 @@ private struct UnlinkedPageRow: View {
                         }
                     }
                 }
+            } label: {
+                HStack(spacing: 3) {
+                    Text("Link…")
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
+                .fixedSize()
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
             .help("Tie this page to one of your jobs to get its resume and Autofill here")
             Button(action: app.dismissPage) { Image(systemName: "xmark") }
                 .buttonStyle(.plain)
@@ -498,7 +502,7 @@ struct QuickResume: View {
 
     private var picker: some View {
         let resumes = app.documentChoices[.resume] ?? []
-        return Menu {
+        return StableMenu {
             let active = resumes.filter { !$0.isArchived }
             if resumes.isEmpty { Text("Loading…") }
             ForEach(active) { choice($0) }
@@ -510,10 +514,10 @@ struct QuickResume: View {
             Button("Open Resumes in JobManager") { app.openDocuments(.resume) }
         } label: {
             Image(systemName: "chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 16, height: 16)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
         .help("Pick a resume to drag (doesn't change any job's resume)")
     }
 
@@ -535,15 +539,15 @@ private struct DocumentsMenu: View {
     let coverLetter: Int?
 
     var body: some View {
-        Menu {
+        StableMenu {
             section(.resume, current: resume)
             section(.cover_letter, current: coverLetter)
         } label: {
             Image(systemName: "paperclip")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.75))
+                .frame(width: 18, height: 18)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
         .help("Choose this job's resume and cover letter (linked in JobManager; Autofill attaches them)")
         .task { await app.loadDocumentChoices() }
     }
@@ -735,7 +739,7 @@ private struct Pipeline: View {
     }
 }
 
-private struct JobList: View {
+struct JobList: View {
     let app: JobsApp
 
     var body: some View {
@@ -969,11 +973,11 @@ private struct JobRow: View {
         .padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
-        .onRowHover($hovering)
+        .onHover { hovering = $0 }
         .onTapGesture { app.open(job) }
         .help("Open in JobManager")
         .opacity(app.updating.contains(job.id) ? 0.5 : 1)
-        .contextMenu {
+        .stableContextMenu {
             Menu("Set Status") {
                 ForEach(JobStatus.allCases, id: \.self) { status in
                     Button {

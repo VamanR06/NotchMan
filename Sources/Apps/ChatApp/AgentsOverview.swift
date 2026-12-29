@@ -402,7 +402,7 @@ private struct ProjectRow: View {
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(.blue, lineWidth: targeted ? 1.5 : 0))
         .contentShape(Rectangle())
-        .onRowHover($hovering)
+        .onHover { hovering = $0 }
         .onTapGesture {
             withAnimation(.easeOut(duration: 0.15)) { app.projectExpansion[project.id] = !expanded }
         }
@@ -412,7 +412,7 @@ private struct ProjectRow: View {
         } isTargeted: { targeted = $0 }
         .help(project.path.map { "Collects sessions from " + $0.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
               ?? "Holds the sessions you move here")
-        .contextMenu {
+        .stableContextMenu {
             Button("Rename…") { app.renameFolder(project.folder.id) }
             Button("Delete Folder") { withAnimation { app.deleteFolder(project.folder.id) } }
                 .help("Its sessions go back to their projects' folders")
@@ -821,7 +821,7 @@ private struct AgentRow: View {
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
-        .onRowHover($hovering)
+        .onHover { hovering = $0 }
         .onTapGesture { app.open(agent) }
         .draggable(agent.id) {
             Label(agent.name, systemImage: "sparkle")
@@ -830,7 +830,7 @@ private struct AgentRow: View {
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.black.opacity(0.8)))
                 .foregroundStyle(.white)
         }
-        .contextMenu {
+        .stableContextMenu {
             if agent.kind == .background {
                 Button("Open Terminal in Notch") { app.openInNotch(agent) }
                 Button("Attach in New Terminal Window") { app.openInTerminalApp(agent) }

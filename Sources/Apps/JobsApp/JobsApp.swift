@@ -83,8 +83,7 @@ public final class JobsApp: NotchApp {
         timers.append(Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
-                // A tick redraws the rows, which would close an open row menu's submenu; the next one catches up.
-                if !MenuTracking.shared.isOpen { self?.now = Date() }
+                self?.now = Date()
             }
         })
     }
@@ -355,6 +354,12 @@ public final class JobsApp: NotchApp {
         quickResumeFile = nil
         let file = try? await client.download(document.pageDocument)
         if quickResume?.id == document.id { quickResumeFile = file }
+    }
+
+    /// Test hook: shows these jobs without JobManager.
+    func useJobsForTesting(_ jobs: [TrackedJob], now: Date = Date()) {
+        self.now = now
+        board = JobBoard(jobs: jobs, now: now)
     }
 
     /// For render tests.

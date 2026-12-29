@@ -69,7 +69,7 @@ public final class AskAI {
     }
 }
 
-/// Menu entries for asking about `item`; use inside an existing `.contextMenu`.
+/// Menu entries for asking about `item`; use inside an existing `.stableContextMenu` (it has submenus).
 public struct AskMenuItems: View {
     private let item: () -> String
     private let ai = AskAI.shared
@@ -103,6 +103,6 @@ public extension View {
     /// Adds an "Ask ChatGPT / Claude / Muse" right-click menu about this view's content.
     /// `item` describes the thing in plain text and is only evaluated when the menu is used.
     func askable(_ item: @escaping () -> String) -> some View {
-        contextMenu { AskMenuItems(item) }
+        stableContextMenu { AskMenuItems(item) }
     }
 }

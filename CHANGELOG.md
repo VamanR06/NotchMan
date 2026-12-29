@@ -6,6 +6,11 @@ finished each milestone; their `Info.plist` still says 0.1.0.
 
 ## [Unreleased]
 
+### Fixed
+- Submenus really stay open now (a job's Set Status, Reschedule, Move to Folder, Ask ChatGPT…, Archived resumes). 1.9.0
+  only covered the row you clicked, but anything redrawing in the notch as the pointer moved rebuilt the open menu and
+  closed its submenu. These menus are now separate from the notch's own drawing.
+
 ## [1.9.0] — 2026-12-28
 
 ### Added

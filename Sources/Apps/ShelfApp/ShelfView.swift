@@ -172,12 +172,12 @@ private struct ShelfTile: View {
                 .padding(3)
             }
         }
-        .onRowHover($hovering)
+        .onHover { hovering = $0 }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
         .onTapGesture { app.selected = url }
         .draggableFile(url)
         .help(url.path + "\nSpace to preview")
-        .contextMenu {
+        .stableContextMenu {
             Button("Quick Look") { app.quickLook(url) }
             Button("Open") { NSWorkspace.shared.open(url) }
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -612,7 +612,7 @@ private struct DownloadRow: View {
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(app.selected == item.url ? NotchStyle.accent(for: "shelf").opacity(0.35)
                                                            : .white.opacity(hovering ? 0.08 : 0)))
         .contentShape(Rectangle())
-        .onRowHover($hovering)
+        .onHover { hovering = $0 }
         .onTapGesture(count: 2) { if !item.isInProgress { NSWorkspace.shared.open(item.url) } }
         .onTapGesture { if !item.isInProgress { app.selected = item.url } }
         .draggableFile(item.url)
